@@ -1,7 +1,7 @@
 // Connects the rules engine to the 3D board, the menus and what is shown over it.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { Game, inCheck, colorOf, squareName, applyMove, legalMoves } from './engine.js';
+import { Game, inCheck, colorOf, squareName, applyMove, legalMoves, uciToMove } from './engine.js';
 import { createPieceFactory } from './pieces.js';
 import { createScene, createHighlights, createBestMoveArrow, squarePosition } from './scene.js';
 import { createBoardView } from './boardView.js';
@@ -16,6 +16,12 @@ import { drawEverything, untilSmooth } from './warmup.js';
 import { createShowcase } from './showcase.js';
 import { createAnalysisMode } from './analysisMode.js';
 import { createOnlineMode } from './onlineMode.js';
+import { ONLINE_OPEN } from './online/open.js';
+import { createOpponent, stepsToUndo } from './computer/opponent.js';
+import { createPlayer } from './computer/player.js';
+import { levelOf } from './computer/levels.js';
+import { createStockfishWorker } from './analysis/stockfishWorker.js';
+import { createPlayDialog } from './playDialog.js';
 
 const NAMES = { w: 'White', b: 'Black' };
 const GLYPHS = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
@@ -185,7 +191,13 @@ function ask(title, text, choices) {
       button.addEventListener('click', () => { answer = value; dialog.close(); });
       return button;
     }));
-    dialog.addEventListener('close', () => resolve(answer), { once: true });
+    const closed = () => {
+      // The last question's closing can be reported late, with this one open.
+      if (dialog.open) return;
+      dialog.removeEventListener('close', closed);
+      resolve(answer);
+    };
+    dialog.addEventListener('close', closed);
     dialog.showModal();
   });
 }
@@ -302,12 +314,15 @@ function renderHud() {
   $('undo').hidden = !game.history.length;
   for (const id of ['undo', 'claim', 'offer', 'resign', 'new-game', 'review']) $(id).disabled = busy;
   $('review').hidden = false;
+  dressComputer(check);
   online.dress();
 }
 
 function render() {
   renderHud();
   renderMarks();
+  // Whatever just changed, it may now be the computer's move.
+  computer.poke();
 }
 
 async function announceResult() {
@@ -325,7 +340,9 @@ async function announceResult() {
     if (answer === 'leave') online.leave();
     return;
   }
-  const choice = await ask(main, detail, [
+  const versus = computerGame();
+  const verdict = versus && game.result.winner ? (game.result.winner === versus.human ? 'You win' : 'The computer wins') : main;
+  const choice = await ask(verdict, detail, [
     { label: 'Inquisition', value: 'review' },
     { label: 'New game', value: 'new' },
     { label: 'View board', value: 'stay' },
@@ -391,6 +408,7 @@ function reviewCurrentGame() {
   selected = hovered = -1;
   canvas.classList.remove('pointing');
   review.open({
+    side: computerGame()?.human,
     history: game.history.slice(),
     finalState: game.state,
     result: game.result,
@@ -439,6 +457,55 @@ function openAnalysis() {
   selected = hovered = -1;
   canvas.classList.remove('pointing');
   analysis.open();
+}
+
+// ---------------------------------------------------------------- the computer
+
+// The computer's settings while the game on the board is against it. An online
+// match borrows the board without ending that.
+const computerGame = () => (online.active ? null : computer.setup);
+// Whether the person at the screen may act for the side to move.
+const yourTurn = () => !computerGame() || game.state.turn === computerGame().human;
+// The position at which a draw was last offered to the computer.
+let offered = null;
+
+const computer = createOpponent(createPlayer(createStockfishWorker), {
+  game: () => game,
+  // Not while the board is being looked at some other way, or a question waits.
+  free: () => !loading && !busy && !onMenu() && !inDialog() && !review.active && !analysis.active && !online.active,
+  move(uci) {
+    const found = uciToMove(game.state, uci, game.moves);
+    if (found) makeMove(found.from, found.to, { promotion: found.promotion, byComputer: true });
+  },
+  async claim(reason) {
+    game.claimDraw(reason);
+    soundVerdict();
+    selected = -1;
+    render();
+    announceResult();
+  },
+  failed: () => render(),
+});
+// A closed dialog may have been all it was waiting for. Whatever the dialog
+// was for happens first.
+document.addEventListener('close', () => setTimeout(() => computer.poke()), true);
+
+// What a game against the computer changes about the words and buttons.
+function dressComputer(check) {
+  const versus = computerGame();
+  if (!versus) return;
+  const mine = game.state.turn === versus.human;
+  const over = Boolean(game.result);
+  if (!over) {
+    $('turn-main').textContent = computer.problem ? 'The computer stopped' : mine ? 'Your move' : 'Computer is thinking…';
+    $('turn-detail').textContent = computer.problem
+      ? `${computer.problem} Open the menu and resume to try again.`
+      : [check && 'Check!', `You are ${NAMES[versus.human]} · ${levelOf(versus.level).name} computer`].filter(Boolean).join(' · ');
+  }
+  // Claims and offers are for your own turn. You may resign at any time.
+  if (!mine) $('claim').hidden = true;
+  $('offer').hidden = over || !mine || offered === game.history.at(-1);
+  $('undo').hidden = !stepsToUndo(game, versus.human);
 }
 
 // ---------------------------------------------------------------- online
@@ -522,14 +589,15 @@ function select(square) {
   renderMarks();
 }
 
-async function makeMove(from, to) {
+// The computer says which piece its pawn becomes; a person is asked.
+async function makeMove(from, to, { promotion: decided = null, byComputer = false } = {}) {
   const options = game.movesFrom(from).filter((m) => m.to === to);
-  if (!options.length || (online.active && !online.canMove())) return;
+  if (!options.length || (online.active && !online.canMove()) || (!byComputer && !yourTurn())) return;
   const current = game;
   busy = true;
   renderHud();
-  let promotion = null;
-  if (options[0].promotion) {
+  let promotion = decided;
+  if (options[0].promotion && !promotion) {
     promotion = await askPromotion(game.state.turn, squareName(to));
     if (!promotion) {
       busy = false;
@@ -556,7 +624,7 @@ async function makeMove(from, to) {
   // Online, the board keeps facing its player, and the server says when the
   // game is over.
   if (!away || !game.result) soundVerdict();
-  if (!away && !game.result && $('auto-turn').checked) await turnCamera(game.state.turn);
+  if (!away && !computerGame() && !game.result && $('auto-turn').checked) await turnCamera(game.state.turn);
   busy = false;
   render();
   if (!away) await announceAfter(settled);
@@ -577,12 +645,20 @@ async function announceAfter(settled) {
   }
 }
 
-function newGame() {
+// A new game of the same kind as the last, unless `kind` says otherwise:
+// null for two players, or the computer's { level, choice }.
+function newGame(kind = computer.setup) {
+  const wasComputer = Boolean(computer.setup);
+  computer.leave();
   game = new Game();
   selected = -1;
+  offered = null;
+  // Against the computer the board faces you from the start.
+  const human = kind && computer.sit(kind);
   syncPieces();
   render();
-  if ($('auto-turn').checked) turnCamera('w');
+  if (human) turnCamera(human);
+  else if (wasComputer || $('auto-turn').checked) turnCamera('w');
 }
 
 // ---------------------------------------------------------------- input
@@ -622,13 +698,15 @@ function pickSquare(event) {
 
 const isOwnPiece = (square) => {
   const piece = game.state.board[square];
-  // Online, only your own pieces, and only on your move.
-  if (online.active && !online.canMove()) return false;
+  // Online, only your own pieces, and only on your move. Likewise against the
+  // computer.
+  if ((online.active && !online.canMove()) || !yourTurn()) return false;
   return Boolean(piece) && colorOf(piece) === game.state.turn && !game.result;
 };
 
 function handleSquare(square) {
-  if (busy || review.active) return;
+  // The board behind the starting page is not the one being played.
+  if (busy || review.active || onMenu()) return;
   if (selected >= 0 && game.movesFrom(selected).some((m) => m.to === square)) {
     makeMove(selected, square);
   } else if (square >= 0 && square !== selected && isOwnPiece(square)) {
@@ -670,7 +748,10 @@ canvas.addEventListener('pointermove', (event) => {
 function markPointed() {
   const at = pointed;
   pointed = null;
-  if (!at || review.active) return;
+  if (!at || review.active || onMenu()) {
+    canvas.classList.remove('pointing');
+    return;
+  }
   if (analysis.active) {
     const over = at.buttons ? -1 : pickSquare(at);
     const useful = analysis.useful(over);
@@ -703,23 +784,28 @@ $('new-game').addEventListener('click', () => { if (!busy) newGame(); });
 // Take-back plays the move in reverse. Clicks made while it runs are ignored.
 $('undo').addEventListener('click', async () => {
   if (busy || review.active || online.active) return;
-  const taken = game.undo();
+  // Against the computer its reply is taken back too.
+  const versus = computerGame();
+  let steps = versus ? stepsToUndo(game, versus.human) : 1;
+  computer.cancel();
+  offered = null;
   selected = hovered = -1;
-  if (!taken) {
-    render();
-    return;
-  }
   busy = true;
-  render();
-  await boardView.animateUndo(taken, game.history);
+  while (steps-- > 0) {
+    const taken = game.undo();
+    if (!taken) break;
+    render();
+    await boardView.animateUndo(taken, game.history);
+  }
   // A safety net: whatever the animation did, the board ends up exact.
   syncPieces();
   busy = false;
   render();
-  if ($('auto-turn').checked) turnCamera(game.state.turn);
+  if (!versus && $('auto-turn').checked) turnCamera(game.state.turn);
 });
 
 $('claim').addEventListener('click', async () => {
+  if (!yourTurn()) return;
   const [current] = game.drawClaims();
   if (online.active) {
     if (current && await confirmAction('Claim draw', `Claim a draw by ${current}?`, 'Claim')) online.claimDraw();
@@ -759,6 +845,22 @@ $('offer').addEventListener('click', async () => {
     if (await confirmAction('Offer draw', 'Offer your opponent a draw?', 'Offer')) online.offerDraw();
     return;
   }
+  if (computerGame()) {
+    if (!yourTurn() || !(await confirmAction('Offer draw', 'Offer the computer a draw?', 'Offer'))) return;
+    if (computer.acceptsDraw(game)) {
+      game.agreeDraw();
+      soundVerdict();
+      selected = -1;
+      render();
+      announceResult();
+    } else {
+      // Once for each position.
+      offered = game.history.at(-1);
+      render();
+      ask('Draw declined', 'The computer plays on.', [{ label: 'OK', value: false }]);
+    }
+    return;
+  }
   const offerer = game.state.turn;
   const accepted = await confirmAction('Draw offered',
     `${NAMES[offerer]} offers a draw. ${NAMES[offerer === 'w' ? 'b' : 'w']}, do you accept?`, 'Accept', 'Decline');
@@ -775,8 +877,11 @@ $('resign').addEventListener('click', async () => {
     if (await confirmAction('Resign', 'Do you concede the game?', 'Resign')) online.resign();
     return;
   }
-  const loser = game.state.turn;
-  if (!(await confirmAction('Resign', `${NAMES[loser]}, do you concede the game?`, 'Resign'))) return;
+  const versus = computerGame();
+  const loser = versus ? versus.human : game.state.turn;
+  const question = versus ? 'Do you concede the game?' : `${NAMES[loser]}, do you concede the game?`;
+  if (!(await confirmAction('Resign', question, 'Resign'))) return;
+  computer.cancel();
   game.resign(loser);
   soundVerdict();
   selected = -1;
@@ -791,7 +896,13 @@ $('flip').addEventListener('click', flipBoard);
 $('review-flip').addEventListener('click', flipBoard);
 $('study-flip').addEventListener('click', flipBoard);
 $('menu-study').addEventListener('click', openAnalysis);
-$('menu-online').addEventListener('click', () => online.open());
+// Shut for now, and chained to show it.
+$('menu-online').classList.toggle('chained', !ONLINE_OPEN);
+if (!ONLINE_OPEN) $('menu-online').setAttribute('aria-label', 'Play online (not available yet)');
+$('menu-online').addEventListener('click', () => {
+  if (ONLINE_OPEN) online.open();
+  else ask('Not available yet', 'Playing online is not open yet. It is planned for a future update.', [{ label: 'OK', value: false }]);
+});
 $('review').addEventListener('click', reviewCurrentGame);
 
 $('show-moves').addEventListener('click', () => {
@@ -815,6 +926,8 @@ function showMenu() {
   $('menu-play').textContent = unfinished() ? 'New game' : 'Play';
   $('menu-play').classList.toggle('primary', !unfinished());
   document.body.dataset.screen = 'menu';
+  // No thinking while nobody is at the board.
+  computer.cancel();
   cameraKeys.clear();
   (unfinished() ? $('menu-resume') : $('menu-play')).focus();
 }
@@ -823,6 +936,8 @@ function showBoard() {
   const leaving = onMenu();
   document.body.dataset.screen = 'board';
   document.activeElement?.blur();
+  // A computer that failed is given another try.
+  computer.retry();
   if (leaving) endShowcase();
 }
 
@@ -847,14 +962,15 @@ function endShowcase() {
 }
 
 $('menu-resume').addEventListener('click', showBoard);
-$('menu-play').addEventListener('click', async () => {
+const playDialog = createPlayDialog(async (kind) => {
   if (unfinished()
       && !(await confirmAction('New game', 'Abandon the game in progress?', 'Abandon'))) return;
   // A move still being made is left to finish before the board is cleared.
   if (busy) return;
   showBoard();
-  if (game.history.length) newGame();
+  newGame(kind);
 });
+$('menu-play').addEventListener('click', () => playDialog.open());
 $('menu-review').addEventListener('click', async () => {
   if (!game.history.length) {
     importGame();
@@ -890,7 +1006,7 @@ $('to-menu').addEventListener('click', () => {
 });
 
 $('auto-turn').addEventListener('change', (event) => {
-  if (event.target.checked && controls.enabled && !online.active) turnCamera(game.state.turn);
+  if (event.target.checked && controls.enabled && !online.active && !computerGame()) turnCamera(game.state.turn);
 });
 
 // ---------------------------------------------------------------- showcase
@@ -1027,7 +1143,7 @@ const ready = prepared.then(async () => {
   quality.hurry(false);
   await reveal();
   loading = false;
-  online.arrive();
+  if (ONLINE_OPEN) online.arrive();
 }).catch((error) => {
   showFailure();
   throw error;
@@ -1040,6 +1156,7 @@ if (import.meta.env.DEV) {
     review,
     analysis,
     online,
+    computer,
     // True when the pieces on screen match `state` (and the graveyard matches
     // `history`) exactly, with no strays.
     boardMatches: (state, history) => boardView.matches(state, history),

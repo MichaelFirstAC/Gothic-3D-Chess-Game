@@ -1,6 +1,6 @@
 # Gothic Chess
 
-A two-player 3D chess game with a gothic set in a gothic cathedral, built with Three.js. Play on one screen, or with a friend online through a room code. All models, textures and sounds are generated in code; there are no model, texture or audio files. **The Inquisition** reviews your games: Stockfish rates every move and the panel comments on each one in plain language. With a free Groq key, an AI model explains the key mistakes.
+A 3D chess game with a gothic set in a gothic cathedral, built with Three.js. Play against the computer, or two players on one screen. Online play is built but not open yet. All models, textures and sounds are generated in code; there are no model, texture or audio files. **The Inquisition** reviews your games: Stockfish rates every move and the panel comments on each one in plain language. With a free Groq key, an AI model explains the key mistakes.
 
 ## Run
 
@@ -48,7 +48,9 @@ During a game the board has the whole window, with a few small buttons at its ed
 
 **Settings** holds sound and music, **Turn board after each move**, a reminder of the camera controls and the way back to the **Main menu**. A side panel appears only during a review.
 
-## Play online
+## Play online (not open yet)
+
+The **Play online** button is chained and says that it is not available yet. The feature is complete in the code but needs a server that stays running, and none is hosted. To open it, set `ONLINE_OPEN` to `true` in `src/online/open.js`. What follows describes it when open.
 
 Choose **Play online** on the starting page. One player picks a colour and chooses **Create room**, then sends the six-character code (or the invite link) to a friend, who types it in and chooses **Join**. The game starts as soon as they do.
 
@@ -82,6 +84,36 @@ It prints a `localhost` address and your network address (such as `http://192.16
 - **Over the internet:** `server/serve.js` has to run on a host that keeps one Node.js process running (build with `npm run build`, start with `npm start`), behind HTTPS. Rooms are kept in that process's memory: restarting it ends every game, and running several copies would split players between them. A static host or the Vercel setup below cannot hold rooms; there, **Play online** says it is not available.
 
 A room that nobody is connected to is removed after 30 minutes, and the server holds at most 500. Each address may create 12 rooms per 10 minutes and make 30 attempts to join per 5 minutes. `npm start` also serves `/api/explain` and `/api/chesscom`, so the warning under [Deploying to Vercel](#deploying-to-vercel) about your Groq allowance applies to anyone who can reach it.
+
+## Playing
+
+**Play** on the starting page offers two kinds of game:
+
+- **Pass and play:** two players at this screen.
+- **Play the computer:** you against Stockfish. Choose a strength and your colour (White, Black or Random). Your last choice is remembered.
+
+**New game**, when a game ends, starts another of the same kind. To change it, go to the main menu and choose **Play** again.
+
+### Against the computer
+
+It runs in your browser, so it needs no server, account or key.
+
+| Level | How it plays |
+| --- | --- |
+| Novice | Looks 1 half-move ahead, often picks a weaker move, and one move in four is any legal move |
+| Casual | 4 half-moves ahead, with frequent weaker choices and now and then any legal move |
+| Club | 6 half-moves ahead, sometimes picking a weaker move |
+| Strong | 9 half-moves ahead, rarely straying from its best move |
+| Master | 14 half-moves ahead, always its best move |
+
+These are not Elo ratings, and the levels have not been measured against people. In short test matches played by the engine itself, each level clearly beat the one below it, and Novice beat random moves. Even Novice plays purposefully enough to checkmate a careless opponent. The settings are in `src/computer/levels.js`.
+
+- The board faces your side, and you move only your own pieces.
+- **Take back** undoes your last move, along with the computer's reply.
+- **Draw** offers one to the computer, once per position. It accepts when it judges itself clearly worse, or when the game is level from move 30 on. It claims a draw by repetition or the fifty-move rule when it is no better off.
+- **Resign** concedes at any time.
+- It stops while you are on the main menu, in a review or in a dialog, and carries on when you return.
+- In the **Inquisition** afterwards, both sides are rated, and AI explanations (if set up) cover your side.
 
 ## Controls
 
@@ -200,7 +232,7 @@ Game data comes from [Chess.com's Published-Data API](https://www.chess.com/news
 2. In the project's **Settings → Environment Variables**, add `CHESSCOM_CONTACT`, plus `GROQ_API_KEY` if you want AI explanations (and `GROQ_MODEL` to change the model).
 3. Deploy. The files in `api/` become the `/api/explain` and `/api/chesscom` functions. Redeploy after changing a variable.
 
-Online play does not work on Vercel as set up here (see [Play online](#play-online)). On a static host without these functions, the game, the engine review and the commentary written without AI still work. Import and AI explanations report that they are unavailable.
+Online play does not work on Vercel as set up here (see [Play online](#play-online-not-open-yet)). Playing the computer works there, as it runs in the browser. On a static host without these functions, the game, the engine review and the commentary written without AI still work. Import and AI explanations report that they are unavailable.
 
 **Before sharing a public link:** anyone who can reach your deployment can use these endpoints, and AI requests use your Groq allowance (or your bill, on a paid plan). `/api/explain` accepts only well-formed chess data (six moves at most), refuses calls from pages on other sites, and limits each address to 10 requests per 10 minutes. Neither check stops a determined script, and the limit is counted separately by each server instance. Stay on the free plan or set a spend limit, or turn on Vercel's deployment protection or firewall rate limiting.
 
@@ -257,6 +289,7 @@ Not covered:
 | `src/onlineMode.js`, `src/online/` | Online play: the lobby, the match on the board, keeping it in step with the server, and room codes |
 | `server/rooms.js`, `server/roomRoutes.js` | The rooms and their rules, and the HTTP and event-stream endpoint |
 | `server/serve.js` | The server for `npm start`: the built game and every endpoint |
+| `src/computer/`, `src/playDialog.js` | The computer opponent: its levels, asking Stockfish, when it moves, and the choices behind **Play** |
 | `src/showcase.js`, `src/famousMoments.js` | The famous moments behind the starting page |
 | `src/analysisMode.js`, `src/analysis/study.js`, `src/analysis/liveEngine.js`, `src/analysis/judge.js` | The analysis board, its positions and move tree, and the engine that follows it |
 | `src/analysis/` | Stockfish wrapper, review pass, scoring math, key moments, commentary |

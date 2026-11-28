@@ -261,6 +261,28 @@
     </div>
   </aside>
 
+  <!-- What "Play" offers. -->
+  <dialog id="play" aria-labelledby="play-title">
+    <h2 id="play-title">Play</h2>
+    <div id="play-mode">
+      <button type="button" id="play-two"><strong>Pass and play</strong><span>Two players at this screen.</span></button>
+      <button type="button" id="play-versus"><strong>Play the computer</strong><span>You against Stockfish, at a strength you choose.</span></button>
+    </div>
+    <div id="play-computer" hidden>
+      <div id="play-levels" role="radiogroup" aria-label="Difficulty"></div>
+      <div class="play-colour" role="radiogroup" aria-label="Your colour">
+        <label><input type="radio" name="play-colour" value="w"> White</label>
+        <label><input type="radio" name="play-colour" value="b"> Black</label>
+        <label><input type="radio" name="play-colour" value="random"> Random</label>
+      </div>
+      <button type="button" id="play-start">Start game</button>
+    </div>
+    <div class="settings-actions">
+      <button type="button" id="play-back" hidden>Back</button>
+      <button type="button" id="play-cancel">Cancel</button>
+    </div>
+  </dialog>
+
   <!-- Making or joining a room. -->
   <dialog id="online" aria-labelledby="online-title">
     <h2 id="online-title">Play online</h2>
