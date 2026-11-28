@@ -1,6 +1,6 @@
 # Gothic Chess
 
-A two-player 3D chess game with a gothic set in a gothic cathedral, built with Three.js. All models, textures and sounds are generated in code; there are no model, texture or audio files. **The Inquisition** reviews your games: Stockfish rates every move and the panel comments on each one in plain language. With a free Groq key, an AI model explains the key mistakes.
+A two-player 3D chess game with a gothic set in a gothic cathedral, built with Three.js. Play on one screen, or with a friend online through a room code. All models, textures and sounds are generated in code; there are no model, texture or audio files. **The Inquisition** reviews your games: Stockfish rates every move and the panel comments on each one in plain language. With a free Groq key, an AI model explains the key mistakes.
 
 ## Run
 
@@ -34,7 +34,7 @@ A variable already set in your system environment takes priority over `.env`. `.
 
 ## Menus
 
-The game opens on a starting page with **Play**, **Review** and **Settings**. A game left half way adds **Resume game**. **Review** judges the last game played here or one you import.
+The game opens on a starting page with **Play**, **Play online**, **Review**, **Analysis** and **Settings**. A game left half way adds **Resume game**. **Review** judges the last game played here or one you import.
 
 The menu runs down one side. Beside it, thirty famous moments from chess history go by in a random order, thirty seconds each, with the camera drifting round the board. Each is set up just before its celebrated move, which is then played, in silence, and a caption names the game. All thirty are shown before any repeats. With reduced motion the camera stands still.
 
@@ -47,6 +47,41 @@ During a game the board has the whole window, with a few small buttons at its ed
 - **Bottom left:** **Flip**, **Take back** and **Moves**, which shows or hides the list of moves.
 
 **Settings** holds sound and music, **Turn board after each move**, a reminder of the camera controls and the way back to the **Main menu**. A side panel appears only during a review.
+
+## Play online
+
+Choose **Play online** on the starting page. One player picks a colour and chooses **Create room**, then sends the six-character code (or the invite link) to a friend, who types it in and chooses **Join**. The game starts as soon as they do.
+
+- Each player moves only their own pieces, on their own turn, and sees the board from their own side.
+- **Draw** sends an offer, which the other player accepts or declines (moving also declines it). You can offer once per position. **Claim draw** works when the position on the board allows it; claiming by declaring your next move is only for games on one screen.
+- **Resign** and **Rematch** work as you would expect. A rematch starts when both ask for it, with colours swapped.
+- If your connection drops or you reload the page, you go back to your seat. The seat is kept for that browser tab, so closing the tab gives it up, and two tabs can play each other.
+- A player who stays disconnected for 60 seconds can be claimed against: **Claim victory** appears for the other.
+- **Leave match**, in Settings, resigns a game still being played. Your game on one screen comes back as you left it.
+- There is no **Take back**, and **Analysis** and **Review** cannot be reached during a match. The **Inquisition** is available once it ends. Nothing can stop a player using an engine somewhere else.
+
+There are no clocks, accounts, chat or public list of rooms.
+
+### Running it for two players
+
+The server holds each room and checks every move with the same rules engine as the game, so an altered page cannot make an illegal move or move for the other side. Players are told apart by a random secret given when they take a seat.
+
+- **On one computer:** `npm run dev`, then open the address in two tabs.
+- **On the same Wi-Fi:** build once, then start the server.
+
+```powershell
+npm run build
+```
+
+```powershell
+npm start
+```
+
+It prints a `localhost` address and your network address (such as `http://192.168.1.20:3000`). Both players should open the network one, so that the invite link works. Windows may ask whether to let Node.js through the firewall; allow it on private networks only. Set `PORT` to use another port. On a plain `http` network address, browsers block copying, so the game shows the text for you to select.
+
+- **Over the internet:** `server/serve.js` has to run on a host that keeps one Node.js process running (build with `npm run build`, start with `npm start`), behind HTTPS. Rooms are kept in that process's memory: restarting it ends every game, and running several copies would split players between them. A static host or the Vercel setup below cannot hold rooms; there, **Play online** says it is not available.
+
+A room that nobody is connected to is removed after 30 minutes, and the server holds at most 500. Each address may create 12 rooms per 10 minutes and make 30 attempts to join per 5 minutes. `npm start` also serves `/api/explain` and `/api/chesscom`, so the warning under [Deploying to Vercel](#deploying-to-vercel) about your Groq allowance applies to anyone who can reach it.
 
 ## Controls
 
@@ -140,6 +175,19 @@ Stockfish decides how good each move is. The commentary only puts its findings i
 
 For each key moment, the server sends Groq the position, the move played, the engine's best move and line, the engine's expected reply to the move played, the evaluations, the move number, the game phase and the facts described above. Usernames are not sent.
 
+## Analysis board
+
+Choose **Analysis** on the starting page to study any position. It never changes a game in progress, and it is still as you left it when you come back (until the page is reloaded).
+
+- **Analyse:** move for either side. Stockfish follows the board to depth 18, showing its three best lines (click one to play its first move), an evaluation bar and a green arrow. Trying another move from an earlier position keeps both, as a side variation. Click any move to go there; **Delete** removes it and all that followed. The arrow keys, Home and End also step through. Switch **Engine** off to think for yourself.
+- **Ratings:** each move is judged by the same rules as in the Inquisition (see [Ratings](#ratings)), from Brilliant to Blunder, and marked in the move list. A card comments on the move shown and offers to try the engine's choice instead, as a variation. A second Stockfish does this in the background at the review depth, starting with the move on screen. The comments are the ones written without AI; nothing is sent to Groq. Accuracy figures and the three lessons are only in a full Inquisition. The two engines look to different depths, so a rating and the live lines can disagree on a close move. Switch **Ratings** off to hide them.
+- **Set up:** choose a piece and click squares to place it (the same piece again removes it). **Move** carries a piece anywhere, and **Erase** or a right-click takes it off. Choose who moves and which castling is allowed, or start from the usual position, an empty board or your game.
+- **Paste** a FEN to load a position, or a PGN to load a game. Variations written in a pasted PGN are left out. **Copy FEN** copies the position.
+
+Positions that no game could reach (a missing or extra king, pawns on an end rank, the side not to move in check, too many pieces, or a triple check) cannot be analysed, and the panel says why. Changing a position starts a new set of moves from it. The analysis board does not apply draws by repetition or the fifty-move rule.
+
+From White's side at the starting camera angle, tall back-row pieces hide parts of the pawns behind them. Tilt with **W** to see and click them more easily.
+
 ## Importing games
 
 Choose **Review**, then **Import a game** (with no game played yet, Review goes straight there). Enter a Chess.com username and pick a game from the most recent month that player was active (up to 50 games, newest first). It opens in review mode, seen from that player's side. Only standard chess is listed.
@@ -152,7 +200,7 @@ Game data comes from [Chess.com's Published-Data API](https://www.chess.com/news
 2. In the project's **Settings → Environment Variables**, add `CHESSCOM_CONTACT`, plus `GROQ_API_KEY` if you want AI explanations (and `GROQ_MODEL` to change the model).
 3. Deploy. The files in `api/` become the `/api/explain` and `/api/chesscom` functions. Redeploy after changing a variable.
 
-On a static host without these functions, the game, the engine review and the commentary written without AI still work. Import and AI explanations report that they are unavailable.
+Online play does not work on Vercel as set up here (see [Play online](#play-online)). On a static host without these functions, the game, the engine review and the commentary written without AI still work. Import and AI explanations report that they are unavailable.
 
 **Before sharing a public link:** anyone who can reach your deployment can use these endpoints, and AI requests use your Groq allowance (or your bill, on a paid plan). `/api/explain` accepts only well-formed chess data (six moves at most), refuses calls from pages on other sites, and limits each address to 10 requests per 10 minutes. Neither check stops a determined script, and the limit is counted separately by each server instance. Stay on the free plan or set a spend limit, or turn on Vercel's deployment protection or firewall rate limiting.
 
@@ -206,7 +254,11 @@ Not covered:
 | `src/main.js` | Input, animation, the menus and in-game buttons |
 | `src/reviewMode.js` | Review mode: stepping, ratings, eval bar, commentary |
 | `src/importDialog.js` | Import by username |
+| `src/onlineMode.js`, `src/online/` | Online play: the lobby, the match on the board, keeping it in step with the server, and room codes |
+| `server/rooms.js`, `server/roomRoutes.js` | The rooms and their rules, and the HTTP and event-stream endpoint |
+| `server/serve.js` | The server for `npm start`: the built game and every endpoint |
 | `src/showcase.js`, `src/famousMoments.js` | The famous moments behind the starting page |
+| `src/analysisMode.js`, `src/analysis/study.js`, `src/analysis/liveEngine.js`, `src/analysis/judge.js` | The analysis board, its positions and move tree, and the engine that follows it |
 | `src/analysis/` | Stockfish wrapper, review pass, scoring math, key moments, commentary |
 | `src/analysis/narrator.js`, `phrasebook.js` | Commentary written without AI: the checks, then the wording |
 | `src/analysis/grounding.js` | Facts given to the AI model, and checks on its replies |

@@ -161,13 +161,13 @@ function pseudoMoves(state) {
       const [shortRight, longRight] = turn === 'w' ? ['K', 'Q'] : ['k', 'q'];
       if (isAttacked(board, home, enemy)) continue;
       if (state.castling[shortRight] && board[home + 3] === rook
-          && !board[home + 1] && !board[home + 2]
-          && !isAttacked(board, home + 1, enemy) && !isAttacked(board, home + 2, enemy)) {
+        && !board[home + 1] && !board[home + 2]
+        && !isAttacked(board, home + 1, enemy) && !isAttacked(board, home + 2, enemy)) {
         add(home, home + 2, { flag: 'castle-short' });
       }
       if (state.castling[longRight] && board[home - 4] === rook
-          && !board[home - 1] && !board[home - 2] && !board[home - 3]
-          && !isAttacked(board, home - 1, enemy) && !isAttacked(board, home - 2, enemy)) {
+        && !board[home - 1] && !board[home - 2] && !board[home - 3]
+        && !isAttacked(board, home - 1, enemy) && !isAttacked(board, home - 2, enemy)) {
         add(home, home - 2, { flag: 'castle-long' });
       }
     }

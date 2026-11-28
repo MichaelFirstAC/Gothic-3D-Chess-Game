@@ -10,15 +10,15 @@ import { fetchCommentary } from './analysis/commentary.js';
 import { narrateReview } from './analysis/narrator.js';
 
 const NAMES = { w: 'White', b: 'Black' };
-const MARKS = { brilliant: '!!', best: '★', good: '', inaccuracy: '?!', mistake: '?', blunder: '??' };
-const LABELS = {
+export const MARKS = { brilliant: '!!', best: '★', good: '', inaccuracy: '?!', mistake: '?', blunder: '??' };
+export const LABELS = {
   brilliant: 'Brilliant', best: 'Best move', good: 'Good move', inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder',
 };
 
 const $ = (id) => document.getElementById(id);
 
 // Search depth can be changed with ?depth=N in the address bar.
-function searchDepth() {
+export function searchDepth() {
   const wanted = Number(new URLSearchParams(window.location.search).get('depth'));
   return Number.isInteger(wanted) && wanted >= 6 && wanted <= 22 ? wanted : DEFAULT_DEPTH;
 }

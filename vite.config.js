@@ -2,9 +2,14 @@ import { defineConfig, loadEnv } from 'vite';
 
 // Server-only settings. None has the VITE_ prefix, so none reaches the browser.
 const SERVER_KEYS = ['GROQ_API_KEY', 'GROQ_MODEL', 'CHESSCOM_CONTACT'];
-const ROUTES = { '/api/explain': './api/explain.js', '/api/chesscom': './api/chesscom.js' };
+const ROUTES = {
+  '/api/explain': './api/explain.js',
+  '/api/chesscom': './api/chesscom.js',
+  // Not a Vercel function: online rooms need a server that stays running.
+  '/api/room': './server/roomRoutes.js',
+};
 
-// Serves the Vercel functions during `npm run dev` and `npm run preview`.
+// Serves the API during `npm run dev` and `npm run preview`.
 function apiRoutes() {
   const mount = (server, load) => {
     for (const [route, file] of Object.entries(ROUTES)) {

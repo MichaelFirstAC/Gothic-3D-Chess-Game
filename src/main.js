@@ -9,11 +9,13 @@ import { createShadowWatch } from './renderBudget.js';
 import { nearestPiece } from './pick.js';
 import { createAudio, resultSound } from './audio.js';
 import { createReviewMode } from './reviewMode.js';
-import { createKeyTracker, createKeyMotion, clampTarget } from './keyCamera.js';
+import { createKeyTracker, createKeyMotion, clampTarget, isTyping } from './keyCamera.js';
 import { openImportDialog } from './importDialog.js';
 import { showProgress, showFailure, nextPaint, reveal } from './loading.js';
 import { drawEverything, untilSmooth } from './warmup.js';
 import { createShowcase } from './showcase.js';
+import { createAnalysisMode } from './analysisMode.js';
+import { createOnlineMode } from './onlineMode.js';
 
 const NAMES = { w: 'White', b: 'Black' };
 const GLYPHS = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
@@ -200,8 +202,8 @@ function resultText({ winner, reason }) {
 }
 
 function renderMarks() {
-  // On the starting page the board is not showing the game.
-  if (onMenu() && showcase?.running) return;
+  // On the starting page, and on the analysis board, the game is not shown.
+  if ((onMenu() && showcase?.running) || analysis.active) return;
   const marks = [];
   const last = game.history.at(-1);
   if (last) marks.push({ square: last.move.from, style: 'last' }, { square: last.move.to, style: 'last' });
@@ -299,6 +301,8 @@ function renderHud() {
   $('after-game').hidden = !over;
   $('undo').hidden = !game.history.length;
   for (const id of ['undo', 'claim', 'offer', 'resign', 'new-game', 'review']) $(id).disabled = busy;
+  $('review').hidden = false;
+  online.dress();
 }
 
 function render() {
@@ -309,6 +313,18 @@ function render() {
 async function announceResult() {
   if (!game.result) return;
   const { main, detail } = resultText(game.result);
+  if (online.active) {
+    const answer = await ask(main, detail, [
+      ...(online.opponentLeft ? [] : [{ label: 'Rematch', value: 'rematch' }]),
+      { label: 'Inquisition', value: 'review' },
+      { label: 'View board', value: 'stay' },
+      { label: 'Leave match', value: 'leave' },
+    ]);
+    if (answer === 'rematch') online.rematch();
+    if (answer === 'review') reviewCurrentGame();
+    if (answer === 'leave') online.leave();
+    return;
+  }
   const choice = await ask(main, detail, [
     { label: 'Inquisition', value: 'review' },
     { label: 'New game', value: 'new' },
@@ -383,6 +399,122 @@ function reviewCurrentGame() {
   });
 }
 
+// ---------------------------------------------------------------- analysis board
+
+// Asks which piece a pawn becomes. Resolves with its letter, or null.
+const askPromotion = (color, square) => ask('Promotion',
+  `${NAMES[color]} pawn reaches ${square}. Choose a piece (Esc to cancel).`,
+  Object.entries(PIECE_NAMES).map(([value, label]) => ({ value, label, glyph: GLYPHS[value] + '︎' })));
+
+const analysis = createAnalysisMode({
+  sync: (state, history) => boardView.sync(state, history),
+  animate: async (move, history) => {
+    const version = boardView.version;
+    await boardView.animateMove(move, history);
+    if (version !== boardView.version) return;
+    const after = applyMove(history.at(-1).state, move);
+    if (inCheck(after)) audio.play(legalMoves(after).length ? 'check' : 'checkmate');
+  },
+  unanimate: (entry, history) => boardView.animateUndo(entry, history),
+  mark: (marks) => highlights.show(marks),
+  arrow: (move) => bestArrow.show(move),
+  icon: pieceIcon,
+  promotion: askPromotion,
+  sound: (name) => audio.play(name),
+  // The position of the game being played, once it has gone anywhere.
+  gamePosition: () => (game.history.length ? game.state : null),
+  // Back to the starting page, with the game left as it was.
+  exit() {
+    syncPieces();
+    render();
+    cameraMoved = false;
+    showMenu();
+  },
+});
+
+function openAnalysis() {
+  // A move still being made in the game is let finish first.
+  if (busy || review.active) return;
+  showBoard();
+  selected = hovered = -1;
+  canvas.classList.remove('pointing');
+  analysis.open();
+}
+
+// ---------------------------------------------------------------- online
+
+// The game being played on this screen, kept while an online one has the board.
+let localGame = null;
+
+// Puts a game from the server on the board.
+function showOnline(next) {
+  game = next;
+  selected = hovered = -1;
+  canvas.classList.remove('pointing');
+  busy = false;
+  // The review holds the board until it is left.
+  if (!review.active) {
+    syncPieces();
+    render();
+  }
+}
+
+const online = createOnlineMode({
+  begin(next, color) {
+    // Whatever else had the board gives it up.
+    if (analysis.active) analysis.close();
+    if (review.active) review.close();
+    if (settings.open) settings.close();
+    localGame = game;
+    game = next;
+    showBoard();
+    showOnline(next);
+    turnCamera(color);
+  },
+  show(next, color, newRound) {
+    if (newRound) {
+      // A rematch begins: the last game's review and result are put away.
+      if (dialog.open) dialog.close();
+      if (review.active) review.close();
+    }
+    showOnline(next);
+    if (newRound) turnCamera(color);
+  },
+  // The other player's move, already made in `next`.
+  async animate(next) {
+    if (review.active) return;
+    busy = true;
+    selected = hovered = -1;
+    render();
+    const { settled } = await boardView.animateMove(next.history.at(-1).move, next.history);
+    if (game !== next) return;
+    if (!next.result && inCheck(next.state)) audio.play('check');
+    await settled;
+    busy = false;
+  },
+  ended() {
+    audio.play(resultSound(game.result));
+    if (!review.active) announceResult();
+  },
+  render() {
+    if (!review.active) render();
+  },
+  confirm: (title, text, yes) => confirmAction(title, text, yes),
+  // The match is left: the game that was here comes back.
+  end() {
+    if (dialog.open) dialog.close();
+    if (review.active) review.close();
+    game = localGame ?? new Game();
+    localGame = null;
+    busy = false;
+    syncPieces();
+    render();
+    cameraMoved = false;
+    viewSide = 'w';
+    showMenu();
+  },
+});
+
 // ---------------------------------------------------------------- moves
 
 function select(square) {
@@ -392,14 +524,13 @@ function select(square) {
 
 async function makeMove(from, to) {
   const options = game.movesFrom(from).filter((m) => m.to === to);
-  if (!options.length) return;
+  if (!options.length || (online.active && !online.canMove())) return;
+  const current = game;
   busy = true;
   renderHud();
   let promotion = null;
   if (options[0].promotion) {
-    const color = NAMES[game.state.turn];
-    promotion = await ask('Promotion', `${color} pawn reaches ${squareName(to)}. Choose a piece (Esc to cancel).`,
-      Object.entries(PIECE_NAMES).map(([value, label]) => ({ value, label, glyph: GLYPHS[value] + '︎' })));
+    promotion = await askPromotion(game.state.turn, squareName(to));
     if (!promotion) {
       busy = false;
       selected = -1;
@@ -407,16 +538,28 @@ async function makeMove(from, to) {
       return;
     }
   }
-  const { move } = game.play(from, to, promotion);
+  // The match may have ended, or been left, while a piece was being chosen.
+  if (game !== current || (online.active && !online.canMove())) {
+    busy = false;
+    selected = -1;
+    render();
+    return;
+  }
+  const entry = game.play(from, to, promotion);
+  const { move } = entry;
   selected = -1;
   hovered = -1;
+  const away = online.active;
+  if (away) online.moved(entry);
   render();
   const { settled } = await boardView.animateMove(move, game.history);
-  soundVerdict();
-  if (!game.result && $('auto-turn').checked) await turnCamera(game.state.turn);
+  // Online, the board keeps facing its player, and the server says when the
+  // game is over.
+  if (!away || !game.result) soundVerdict();
+  if (!away && !game.result && $('auto-turn').checked) await turnCamera(game.state.turn);
   busy = false;
   render();
-  await announceAfter(settled);
+  if (!away) await announceAfter(settled);
 }
 
 function soundVerdict() {
@@ -467,8 +610,10 @@ function pickSquare(event) {
     if (file >= 0 && file < 8 && rank >= 0 && rank < 8) onBoard = rank * 8 + file;
   }
 
-  if (selected >= 0) {
-    const targets = new Set(game.movesFrom(selected).map((m) => m.to));
+  const reach = analysis.active ? analysis.targets()
+    : selected >= 0 ? game.movesFrom(selected).map((m) => m.to) : [];
+  if (reach.length) {
+    const targets = new Set(reach);
     if (targets.has(onPiece)) return onPiece;
     if (targets.has(onBoard)) return onBoard;
   }
@@ -477,6 +622,8 @@ function pickSquare(event) {
 
 const isOwnPiece = (square) => {
   const piece = game.state.board[square];
+  // Online, only your own pieces, and only on your move.
+  if (online.active && !online.canMove()) return false;
   return Boolean(piece) && colorOf(piece) === game.state.turn && !game.result;
 };
 
@@ -498,12 +645,16 @@ function handleSquare(square) {
 
 let press = null;
 canvas.addEventListener('pointerdown', (event) => {
-  press = event.button === 0 && event.isPrimary ? { x: event.clientX, y: event.clientY } : null;
+  press = (event.button === 0 || event.button === 2) && event.isPrimary
+    ? { x: event.clientX, y: event.clientY, button: event.button } : null;
 });
 canvas.addEventListener('pointerup', (event) => {
   // A drag rotates the camera; only a stationary click picks a square.
   if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 7) {
-    handleSquare(pickSquare(event));
+    if (press.button === 2) {
+      if (analysis.active) analysis.erase(pickSquare(event));
+    } else if (analysis.active) analysis.click(pickSquare(event));
+    else handleSquare(pickSquare(event));
   }
   press = null;
 });
@@ -520,6 +671,13 @@ function markPointed() {
   const at = pointed;
   pointed = null;
   if (!at || review.active) return;
+  if (analysis.active) {
+    const over = at.buttons ? -1 : pickSquare(at);
+    const useful = analysis.useful(over);
+    canvas.classList.toggle('pointing', useful);
+    analysis.hover(useful ? over : -1);
+    return;
+  }
   const square = busy || at.buttons ? -1 : pickSquare(at);
   const useful = square >= 0 && (isOwnPiece(square)
     || (selected >= 0 && game.movesFrom(selected).some((m) => m.to === square)));
@@ -531,14 +689,20 @@ function markPointed() {
   }
 }
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !inDialog() && !review.active) select(-1);
+  if (inDialog() || review.active) return;
+  if (analysis.active) {
+    if (event.altKey || event.ctrlKey || event.metaKey || isTyping(event.target)) return;
+    // Arrow keys belong to a focused radio button or slider.
+    if (event.target.type === 'radio' || event.target.type === 'range') return;
+    if (analysis.key(event.key)) event.preventDefault();
+  } else if (event.key === 'Escape') select(-1);
 });
 
 $('new-game').addEventListener('click', () => { if (!busy) newGame(); });
 
 // Take-back plays the move in reverse. Clicks made while it runs are ignored.
 $('undo').addEventListener('click', async () => {
-  if (busy || review.active) return;
+  if (busy || review.active || online.active) return;
   const taken = game.undo();
   selected = hovered = -1;
   if (!taken) {
@@ -557,6 +721,10 @@ $('undo').addEventListener('click', async () => {
 
 $('claim').addEventListener('click', async () => {
   const [current] = game.drawClaims();
+  if (online.active) {
+    if (current && await confirmAction('Claim draw', `Claim a draw by ${current}?`, 'Claim')) online.claimDraw();
+    return;
+  }
   if (current) {
     if (!(await confirmAction('Claim draw', `Claim a draw by ${current}?`, 'Claim'))) return;
     game.claimDraw(current);
@@ -587,6 +755,10 @@ $('claim').addEventListener('click', async () => {
 });
 
 $('offer').addEventListener('click', async () => {
+  if (online.active) {
+    if (await confirmAction('Offer draw', 'Offer your opponent a draw?', 'Offer')) online.offerDraw();
+    return;
+  }
   const offerer = game.state.turn;
   const accepted = await confirmAction('Draw offered',
     `${NAMES[offerer]} offers a draw. ${NAMES[offerer === 'w' ? 'b' : 'w']}, do you accept?`, 'Accept', 'Decline');
@@ -599,6 +771,10 @@ $('offer').addEventListener('click', async () => {
 });
 
 $('resign').addEventListener('click', async () => {
+  if (online.active) {
+    if (await confirmAction('Resign', 'Do you concede the game?', 'Resign')) online.resign();
+    return;
+  }
   const loser = game.state.turn;
   if (!(await confirmAction('Resign', `${NAMES[loser]}, do you concede the game?`, 'Resign'))) return;
   game.resign(loser);
@@ -613,6 +789,9 @@ const flipBoard = () => {
 };
 $('flip').addEventListener('click', flipBoard);
 $('review-flip').addEventListener('click', flipBoard);
+$('study-flip').addEventListener('click', flipBoard);
+$('menu-study').addEventListener('click', openAnalysis);
+$('menu-online').addEventListener('click', () => online.open());
 $('review').addEventListener('click', reviewCurrentGame);
 
 $('show-moves').addEventListener('click', () => {
@@ -701,14 +880,17 @@ $('menu-settings').addEventListener('click', openSettings);
 $('settings-done').addEventListener('click', () => settings.close());
 $('to-menu').addEventListener('click', () => {
   settings.close();
-  if (review.active) {
+  if (online.active) {
+    online.leave();
+  } else if (review.active) {
     reviewFromMenu = true;
     review.close();
-  } else showMenu();
+  } else if (analysis.active) analysis.close();
+  else showMenu();
 });
 
 $('auto-turn').addEventListener('change', (event) => {
-  if (event.target.checked && controls.enabled) turnCamera(game.state.turn);
+  if (event.target.checked && controls.enabled && !online.active) turnCamera(game.state.turn);
 });
 
 // ---------------------------------------------------------------- showcase
@@ -845,6 +1027,7 @@ const ready = prepared.then(async () => {
   quality.hurry(false);
   await reveal();
   loading = false;
+  online.arrive();
 }).catch((error) => {
   showFailure();
   throw error;
@@ -855,6 +1038,8 @@ if (import.meta.env.DEV) {
   window.chessDebug = {
     get game() { return game; },
     review,
+    analysis,
+    online,
     // True when the pieces on screen match `state` (and the graveyard matches
     // `history`) exactly, with no strays.
     boardMatches: (state, history) => boardView.matches(state, history),

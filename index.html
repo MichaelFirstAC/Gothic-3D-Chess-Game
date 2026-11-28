@@ -102,8 +102,18 @@
           <output id="taken-b" aria-label="Black has taken"></output>
         </div>
         <div id="after-game" hidden>
+          <button id="online-rematch" hidden>Rematch</button>
           <button id="review">Inquisition</button>
           <button id="new-game">New game</button>
+        </div>
+        <!-- In an online match: how things stand with the other player. -->
+        <div id="online-bar" hidden>
+          <p id="online-note" role="status"></p>
+          <div id="online-offer" hidden>
+            <button id="online-accept">Accept draw</button>
+            <button id="online-decline">Decline</button>
+          </div>
+          <button id="online-claim-win" hidden>Claim victory</button>
         </div>
       </div>
 
@@ -131,7 +141,9 @@
     <div class="menu-choices">
       <button id="menu-resume" class="primary" hidden>Resume game</button>
       <button id="menu-play" class="primary">Play</button>
+      <button id="menu-online">Play online</button>
       <button id="menu-review">Review</button>
+      <button id="menu-study">Analysis</button>
       <button id="menu-settings">Settings</button>
     </div>
   </nav>
@@ -182,6 +194,102 @@
     </section>
 
   </aside>
+
+  <!-- Used only on the analysis board. -->
+  <aside id="study" inert aria-label="Analysis board">
+    <header>
+      <h2>Analysis Board</h2>
+      <p id="study-status" aria-live="polite"></p>
+    </header>
+    <div class="tabs" role="tablist">
+      <button id="study-tab-moves" role="tab" aria-controls="study-analyse">Analyse</button>
+      <button id="study-tab-setup" role="tab" aria-controls="study-setup">Set up</button>
+    </div>
+
+    <section id="study-analyse" class="study-pane" role="tabpanel">
+      <div class="study-engine">
+        <label><input type="checkbox" id="study-engine" checked> Engine</label>
+        <label title="Rate each move as the Inquisition does"><input type="checkbox" id="study-ratings" checked> Ratings</label>
+        <span id="study-note"></span>
+      </div>
+      <ol id="study-lines" aria-label="The engine's best lines"></ol>
+      <div id="study-verdict" aria-live="polite" hidden></div>
+      <div id="study-moves" aria-label="Moves tried"></div>
+    </section>
+
+    <section id="study-setup" class="study-pane" role="tabpanel" hidden>
+      <div id="study-palette" role="group" aria-label="Pieces to place"></div>
+      <div id="study-tools" class="study-row">
+        <button type="button" data-brush="hand" title="Move a piece anywhere">&#9995;&#xFE0E; Move</button>
+        <button type="button" data-brush="erase" title="Take pieces off (or right-click one)">&#10005; Erase</button>
+      </div>
+      <div class="study-row study-options" role="radiogroup" aria-label="Side to move">
+        <label><input type="radio" name="study-turn" value="w"> White to move</label>
+        <label><input type="radio" name="study-turn" value="b"> Black to move</label>
+      </div>
+      <fieldset id="study-castling">
+        <legend>Castling allowed</legend>
+        <label><input type="checkbox" value="K"> White short</label>
+        <label><input type="checkbox" value="Q"> White long</label>
+        <label><input type="checkbox" value="k"> Black short</label>
+        <label><input type="checkbox" value="q"> Black long</label>
+      </fieldset>
+      <div class="study-row">
+        <button type="button" id="study-reset">Start position</button>
+        <button type="button" id="study-clear">Clear board</button>
+        <button type="button" id="study-from-game">From my game</button>
+      </div>
+      <p id="study-fen" aria-label="This position in FEN"></p>
+      <textarea id="study-paste" rows="2" spellcheck="false" aria-label="Paste a FEN or PGN" placeholder="Paste a FEN or PGN here"></textarea>
+      <div class="study-row">
+        <button type="button" id="study-load">Load pasted</button>
+        <button type="button" id="study-copy">Copy FEN</button>
+      </div>
+      <p id="study-message" role="status"></p>
+      <p id="study-problem" role="alert"></p>
+      <button type="button" id="study-start-analysis">Analyse this position</button>
+    </section>
+
+    <div class="study-controls">
+      <button id="study-first" aria-label="Starting position" title="Start (Home)">⏮︎</button>
+      <button id="study-back" aria-label="Previous move" title="Back (left arrow)">◀︎</button>
+      <button id="study-next" aria-label="Next move" title="Forward (right arrow)">▶︎</button>
+      <button id="study-last" aria-label="End of the line" title="End (End)">⏭︎</button>
+      <button id="study-delete" title="Delete this move and all after it">Delete</button>
+      <button id="study-flip">Flip</button>
+      <button id="study-exit">Exit</button>
+    </div>
+  </aside>
+
+  <!-- Making or joining a room. -->
+  <dialog id="online" aria-labelledby="online-title">
+    <h2 id="online-title">Play online</h2>
+    <section id="online-start">
+      <div class="online-colour" role="radiogroup" aria-label="Your colour">
+        <label><input type="radio" name="online-colour" value="w"> White</label>
+        <label><input type="radio" name="online-colour" value="b"> Black</label>
+        <label><input type="radio" name="online-colour" value="random" checked> Random</label>
+      </div>
+      <button type="button" id="online-create">Create room</button>
+      <p class="online-or">or join a friend</p>
+      <form id="online-join-form" class="import-form">
+        <input id="online-code" type="text" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Room code" aria-label="Room code">
+        <button type="submit" id="online-join">Join</button>
+      </form>
+    </section>
+    <section id="online-waiting" hidden>
+      <p>Send this code to your friend:</p>
+      <p id="online-room-code"></p>
+      <div class="online-copies">
+        <button type="button" id="online-copy-code">Copy code</button>
+        <button type="button" id="online-copy-link">Copy invite link</button>
+      </div>
+      <p id="online-local" class="hint" hidden>This address only works on this computer. A friend elsewhere needs your server's network or public address.</p>
+      <p class="online-or">Waiting for your friend to join…</p>
+    </section>
+    <p id="online-message" role="alert"></p>
+    <div class="settings-actions"><button type="button" id="online-close">Close</button></div>
+  </dialog>
 
   <dialog id="settings" aria-labelledby="settings-title">
     <h2 id="settings-title">Settings</h2>
