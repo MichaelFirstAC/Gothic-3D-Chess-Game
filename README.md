@@ -174,9 +174,9 @@ The newest 200 are kept. They stay on that browser and that site: the Render and
 
 ### Training
 
-PUZZLE_COUNT puzzles in order of difficulty, in six kinds: mate in one, one winning move, mate in two, two-move combinations, mate in three, and longer combinations.
+118 puzzles in order of difficulty, in six kinds: mate in one, one winning move, mate in two, two-move combinations, mate in three, and longer combinations.
 
-Stockfish made them by playing itself at the weaker levels. Where a mistake left one good answer, the position was searched again at depth 18, and kept only if at every step of your solution one move stood well above the rest (for a mate, no other move mating as quickly, except at the very end). A combination must also win at least two points of material. No outside puzzle collection is used.
+Stockfish made them by playing itself at the weaker levels. Where a mistake left one good answer, the position was searched again at depth 18, and kept only if at every step of your solution one move stood well above the rest (for a mate, no other move mating as quickly, except at the very end). A combination must also win at least two points of material. The finished list was then searched again at depth 20, and the one puzzle that failed was taken out. No outside puzzle collection is used.
 
 **The order is an estimate, not a rating measured on people.** The kind comes first, then within a kind how deep Stockfish had to search to play the first move, whether it is a quiet move or a sacrifice, and how many moves there were to choose from. Some puzzles may feel out of place, and since they come from computer games, some positions look unusual. The engine can also be wrong.
 
