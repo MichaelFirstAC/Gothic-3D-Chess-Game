@@ -2,6 +2,13 @@
 
 A 3D chess game with a gothic set in a gothic cathedral, built with Three.js. Play against the computer, two players on one screen, or a friend online through a room code. There are optional clocks and puzzles from famous games. All models, textures and sounds are generated in code; there are no model, texture or audio files. **The Inquisition** reviews your games: Stockfish rates every move and the panel comments on each one in plain language. With a free Groq key, an AI model explains the key mistakes.
 
+## Play it live
+
+| Site | Link | Online play |
+| --- | --- | --- |
+| Render | https://gothic-3d-chess-game.onrender.com | Yes. On the free plan, the first visit after 15 quiet minutes takes about a minute to wake it. |
+| Vercel | https://gothic-3-d-chess-game.vercel.app/ | No: it cannot hold online rooms. |
+
 ## Run
 
 ```powershell
@@ -34,7 +41,7 @@ A variable already set in your system environment takes priority over `.env`. `.
 
 ## Menus
 
-The game opens on a starting page with **Play**, **Play online**, **Puzzles**, **Review**, **Analysis** and **Settings**. A game left half way adds **Resume game**. **Review** judges the last game played here or one you import.
+The game opens on a starting page with **Play**, **Play online**, **Puzzles**, **Review**, **Analysis** and **Settings**. A game left half way adds **Resume game**. **Review** lists your [past matches](#past-matches), and can import a game.
 
 The menu runs down one side. Beside it, thirty famous moments from chess history go by in a random order, thirty seconds each, with the camera drifting round the board. Each is set up just before its celebrated move, which is then played, in silence, and a caption names the game. All thirty are shown before any repeats. With reduced motion the camera stands still.
 
@@ -52,7 +59,7 @@ During a game the board has the whole window, with a few small buttons at its ed
 
 It needs a server that stays running (see [Running it for two players](#running-it-for-two-players)). Where there is none, set `ONLINE_OPEN` to `false` in `src/online/open.js` to chain the button.
 
-Choose **Play online** on the starting page. One player picks a colour and chooses **Create room**, then sends the six-character code (or the invite link) to a friend, who types it in and chooses **Join**. The game starts as soon as they do.
+Choose **Play online** on the starting page. One player picks a colour and a clock and chooses **Create room**. Another joins from the lobby, or types in the six-character code (or opens the invite link) and chooses **Join**. The game starts as soon as they do.
 
 - Each player moves only their own pieces, on their own turn, and sees the board from their own side.
 - **Draw** sends an offer, which the other player accepts or declines (moving also declines it). You can offer once per position. **Claim draw** works when the position on the board allows it; claiming by declaring your next move is only for games on one screen.
@@ -62,7 +69,19 @@ Choose **Play online** on the starting page. One player picks a colour and choos
 - **Leave match**, in Settings, resigns a game still being played. Your game on one screen comes back as you left it.
 - There is no **Take back**, and **Analysis** and **Review** cannot be reached during a match. The **Inquisition** is available once it ends. Nothing can stop a player using an engine somewhere else.
 
-Online matches have no clocks, and there are no accounts, chat or public list of rooms.
+### Clocks
+
+The same choices as offline. The server keeps the time, so a changed page cannot gain any. Clocks start once White has moved, and **run on while a player is disconnected**, reviewing or in a dialog. The server ends the game when a flag falls; a move that arrives later does not count. Time spent sending a move counts against its player, so a slow connection costs a little.
+
+### The lobby and watching
+
+**Show in the lobby** (ticked to begin with) lists the room for everyone who can open the site, so anyone can take the empty seat or watch. **Untick it to keep a game for your friend:** the room then appears in no list, though anyone who has its code can still join or watch.
+
+The lobby shows rooms waiting for a player (**Play**) and games being played (**Watch**), with the clock, the move number and how many are watching. It refreshes every few seconds. If a room is full when you join by code, **Watch that game instead** appears.
+
+Someone watching sees the moves and clocks as they happen, and can turn the board, but cannot move, offer or resign, and has no engine until the game is over. Up to 20 people can watch a room. Someone watching a game could still pass engine advice to a player by other means; nothing here can stop that.
+
+There are no accounts, names or chat.
 
 ### Running it for two players
 
@@ -85,7 +104,7 @@ It prints a `localhost` address and your network address (such as `http://192.16
 
 **On Render:** create a **Web Service** from the repository with build command `npm install --include=dev && npm run build` and start command `npm start`. On the free plan the service sleeps after 15 minutes without incoming traffic and takes about a minute to wake; sleeping, restarting or redeploying erases all rooms (see [Render’s free plan](https://render.com/docs/free)). Leave `GROQ_API_KEY` unset unless you accept that visitors can use your allowance.
 
-A room that nobody is connected to is removed after 30 minutes, and the server holds at most 500. Each address may create 12 rooms per 10 minutes and make 30 attempts to join per 5 minutes. `npm start` also serves `/api/explain` and `/api/chesscom`, so the warning under [Deploying to Vercel](#deploying-to-vercel) about your Groq allowance applies to anyone who can reach it.
+A room that nobody is connected to is removed after 30 minutes, and the server holds at most 500. Each address may create 12 rooms per 10 minutes, make 30 attempts to join per 5 minutes and 90 to watch. `npm start` also serves `/api/explain` and `/api/chesscom`, so the warning under [Deploying to Vercel](#deploying-to-vercel) about your Groq allowance applies to anyone who can reach it.
 
 ## Playing
 
@@ -138,16 +157,48 @@ Under **Clock** in the **Play** dialog, choose none, 5 minutes, 5 minutes plus 3
 
 The game you are playing is saved in your browser after every move, with its kind, the computer's level, your colour and the clocks. After a reload or a closed tab, choose **Resume game**. A finished game is kept too, for **Review**. One game is kept for each browser: if two tabs are open, the one that changed last wins. Camera position and a review's results are not kept, and nothing is kept in a private window once it closes.
 
+## Past matches
+
+Every game that ends is saved in your browser, on one screen, against the computer or online (not games you only watched). So is a game of at least one full move that you give up for a new one, marked **Unfinished**.
+
+**Review** on the starting page lists them, newest first, each with **Inquisition**, **Analyse** and **Delete** (press twice). **Analyse** is also offered when a game ends. It puts the game on the analysis board at its last position, replacing what was there. The same screen can review the game in progress or import one.
+
+The newest 200 are kept. They stay on that browser and that site: the Render and Vercel sites each have their own, and clearing the browser's data removes them. Taking back moves after a game ends and finishing it differently updates its entry. Inquisition results are not saved; they are worked out again.
+
 ## Puzzles
 
-**Puzzles** on the starting page gives you 29 positions from the famous games. Find the move that was played. Choose any puzzle from the list, or step with **Previous** and **Next**; solved ones are ticked, and your progress is saved.
+**Puzzles** on the starting page has two sets. Choose any puzzle from the list, or step with **Previous** and **Next**; solved ones are ticked, and your progress is saved.
 
 - **Hint** marks the piece to move; **Show move** shows where it goes. You still play it yourself.
-- Another move that Stockfish (depth 16) rates about as strong as the game's also solves the puzzle, and you may then look for the game's move. It must be worth within 90 centipawns and 3 points of winning chance of that move, or be better. If the game's move forces mate, yours must force mate at most one move slower.
-- A wrong move is taken back. The engine can misjudge a close case, especially in quiet positions.
+- A wrong move is taken back. In a solution of several moves, the reply is made for you and you carry on from there. Any checkmate solves a puzzle.
+
+### Training
+
+PUZZLE_COUNT puzzles in order of difficulty, in six kinds: mate in one, one winning move, mate in two, two-move combinations, mate in three, and longer combinations.
+
+Stockfish made them by playing itself at the weaker levels. Where a mistake left one good answer, the position was searched again at depth 18, and kept only if at every step of your solution one move stood well above the rest (for a mate, no other move mating as quickly, except at the very end). A combination must also win at least two points of material. No outside puzzle collection is used.
+
+**The order is an estimate, not a rating measured on people.** The kind comes first, then within a kind how deep Stockfish had to search to play the first move, whether it is a quiet move or a sacrifice, and how many moves there were to choose from. Some puzzles may feel out of place, and since they come from computer games, some positions look unusual. The engine can also be wrong.
+
+To make a new set (several searches can run at once, with different output files):
+
+```powershell
+node scripts/find-puzzles.mjs found/run1.jsonl 10
+```
+
+```powershell
+node scripts/build-puzzles.mjs found
+```
+
+Add `material` after the minutes to search only for puzzles without a mate, which are rarer. Rebuilding changes which puzzles there are; ticks stay with the puzzles that remain.
+
+### Famous games
+
+29 positions from the famous games: find the move that was played.
+
+- Another move that Stockfish (depth 16) rates about as strong as the game's also solves it, and you may then look for the game's move. It must be worth within 90 centipawns and 3 points of winning chance of that move, or be better. If the game's move forces mate, yours must force mate at most one move slower. The engine can misjudge a close case.
 - One famous moment is left out: in the last game of the 2024 World Championship, the move shown on the starting page is the losing mistake. At depth 18 the other 29 moves were each the engine's choice or close to it.
 - The game's title and story are hidden until you solve it, as they give the move away.
-
 
 ## Controls
 
@@ -257,7 +308,7 @@ From White's side at the starting camera angle, tall back-row pieces hide parts 
 
 ## Importing games
 
-Choose **Review**, then **Import a game** (with no game played yet, Review goes straight there). Enter a Chess.com username and pick a game from the most recent month that player was active (up to 50 games, newest first). It opens in review mode, seen from that player's side. Only standard chess is listed.
+Choose **Review**, then **Import a game**. Enter a Chess.com username and pick a game from the most recent month that player was active (up to 50 games, newest first). It opens in review mode, seen from that player's side. Only standard chess is listed.
 
 Game data comes from [Chess.com's Published-Data API](https://www.chess.com/news/view/published-data-api), the official read-only public API. The app does not log in, scrape pages or use any other Chess.com endpoint. The server caches replies in memory for five minutes. The data can lag behind the site. This project is not affiliated with or endorsed by Chess.com.
 
@@ -322,7 +373,9 @@ Not covered:
 | `src/reviewMode.js` | Review mode: stepping, ratings, eval bar, commentary |
 | `src/importDialog.js` | Import by username |
 | `src/onlineMode.js`, `src/online/` | Online play: the lobby, the match on the board, keeping it in step with the server, and room codes |
-| `server/rooms.js`, `server/roomRoutes.js` | The rooms and their rules, and the HTTP and event-stream endpoint |
+| `server/rooms.js`, `server/roomRoutes.js` | The rooms, their rules, clocks, lobby and onlookers, and the HTTP and event-stream endpoint |
+| `src/matches.js`, `src/matchesDialog.js` | Past matches: keeping them, and the list behind **Review** |
+| `scripts/` | Finding training puzzles and building their list |
 | `server/serve.js` | The server for `npm start`: the built game and every endpoint |
 | `src/clock.js`, `src/savedGame.js`, `src/storage.js` | Chess clocks, the saved game, and keeping things in the browser |
 | `src/puzzleMode.js`, `src/puzzles/` | Puzzles: the screen, which moments are used, and judging a move |

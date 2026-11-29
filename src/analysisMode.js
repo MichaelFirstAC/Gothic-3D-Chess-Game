@@ -603,6 +603,17 @@ export function createAnalysisMode(view) {
 
   return {
     open,
+    // Takes up a game, as { start, history }, standing at its last position.
+    openGame(played) {
+      const next = study.studyOfGame(played);
+      if (active) {
+        load(next, study.endOfLine(next));
+        return;
+      }
+      root = next;
+      cursor = study.endOfLine(next);
+      open();
+    },
     close,
     click,
     useful,

@@ -2,6 +2,7 @@
 // move with the same rules engine the browser uses, and tells both players what
 // stands. Rooms live in this process's memory. No HTTP here.
 import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createClock } from '../src/clock.js';
 import { Game, moveToUci, uciToMove } from '../src/engine.js';
 import { CODE_ALPHABET, CODE_LENGTH, cleanCode } from '../src/online/code.js';
 import { HttpError } from './http.js';
@@ -13,6 +14,8 @@ export const IDLE_MS = 30 * MINUTE;
 export const ABANDON_MS = MINUTE;
 export const MAX_ROOMS = 500;
 const MAX_STREAMS = 4; // open at once for one seat
+export const MAX_WATCHERS = 20; // looking on at one room
+const LOBBY_LIMIT = 50; // rooms shown in the lobby at once
 
 const other = (color) => (color === 'w' ? 'b' : 'w');
 const refuse = (status, code, message) => new HttpError(status, code, message);
@@ -31,11 +34,20 @@ export function createRoomHub({
 } = {}) {
   const rooms = new Map();
 
+  // A room is closed, and anyone looking on is told.
+  function remove(room) {
+    rooms.delete(room.code);
+    if (!room.watchers.size) return;
+    const state = { ...snapshot(room, null), status: 'closed' };
+    for (const send of room.watchers) send(state);
+    room.watchers.clear();
+  }
+
   function sweep() {
-    for (const [code, room] of rooms) {
+    for (const room of rooms.values()) {
       const seats = Object.values(room.seats).filter(Boolean);
       const empty = seats.every((seat) => !seat.streams.size);
-      if (empty && now() - Math.max(...seats.map((seat) => seat.awaySince)) > IDLE_MS) rooms.delete(code);
+      if (empty && now() - Math.max(...seats.map((seat) => seat.awaySince)) > IDLE_MS) remove(room);
     }
   }
 
@@ -58,12 +70,30 @@ export function createRoomHub({
     return room.game.result ? 'over' : 'playing';
   };
 
-  // All a player needs to know. It is sent whole every time, so that nothing is
-  // lost when a connection drops.
+  // Charges the running clock and starts the right one. Clocks start once White
+  // has moved, and run on whether or not the player is connected. Returns true
+  // if this is when a flag fell.
+  function keepTime(room) {
+    const { clock, game } = room;
+    if (!clock) return false;
+    const running = () => (
+      status(room) === 'playing' && game.history.length ? game.state.turn : null);
+    clock.tick(now(), running());
+    const out = clock.flagged();
+    if (!out || game.result) return false;
+    game.timeout(out);
+    room.drawOffer = null;
+    clock.tick(now(), null);
+    return true;
+  }
+
+  const presenceOf = (seat) => (!seat ? 'none' : seat.left ? 'left' : seat.streams.size ? 'here' : 'away');
+
+  // All that a player, or with no colour an onlooker, needs to know. It is sent
+  // whole every time, so that nothing is lost when a connection drops.
   function snapshot(room, color) {
-    const opponent = room.seats[other(color)];
-    let presence = 'none';
-    if (opponent) presence = opponent.left ? 'left' : opponent.streams.size ? 'here' : 'away';
+    const opponent = color ? room.seats[other(color)] : null;
+    const presence = color ? presenceOf(opponent) : 'none';
     return {
       code: room.code,
       you: color,
@@ -77,10 +107,18 @@ export function createRoomHub({
       // Milliseconds until the game can be claimed from an opponent who is gone.
       claimIn: presence === 'away' && status(room) === 'playing'
         ? Math.max(0, ABANDON_MS - (now() - opponent.awaySince)) : null,
+      players: { w: presenceOf(room.seats.w), b: presenceOf(room.seats.b) },
+      watchers: room.watchers.size,
+      clock: room.clock && { id: room.clock.id, left: room.clock.left, running: room.clock.running },
     };
   }
 
   function tell(room) {
+    keepTime(room);
+    if (room.watchers.size) {
+      const seen = snapshot(room, null);
+      for (const send of room.watchers) send(seen);
+    }
     for (const color of ['w', 'b']) {
       const seat = room.seats[color];
       if (!seat?.streams.size) continue;
@@ -100,6 +138,7 @@ export function createRoomHub({
       const move = typeof uci === 'string' && uciToMove(game.state, uci, game.moves);
       if (!move) throw refuse(400, 'illegal', 'That move is not legal.');
       game.play(move.from, move.to, move.promotion);
+      room.clock?.moved(color);
       // Moving on is an answer to the other player's offer.
       if (room.drawOffer === other(color) || game.result) room.drawOffer = null;
     },
@@ -152,6 +191,7 @@ export function createRoomHub({
       // Both want another: colours change over.
       room.seats = { w: room.seats.b, b: room.seats.w };
       room.game = new Game();
+      room.clock = room.clock && createClock(room.clock.id);
       room.round++;
       room.rematch.clear();
       room.offered = {};
@@ -165,13 +205,14 @@ export function createRoomHub({
       room.rematch.clear();
       room.drawOffer = null;
       const rest = room.seats[other(color)];
-      if (!rest || rest.left) rooms.delete(room.code);
+      if (!rest || rest.left) remove(room);
     },
   };
 
   return {
-    // `colour` is the creator's: 'w', 'b' or 'random'.
-    create(colour = 'random') {
+    // `colour` is the creator's: 'w', 'b' or 'random'. `clock` names the clocks,
+    // and a listed room is shown to everyone in the lobby.
+    create(colour = 'random', { clock = 'none', listed = false } = {}) {
       sweep();
       if (rooms.size >= maxRooms) throw refuse(503, 'full', 'The server has no space for another room just now.');
       const color = colour === 'w' || colour === 'b' ? colour : ['w', 'b'][coin()];
@@ -179,7 +220,10 @@ export function createRoomHub({
       while (rooms.has(code)) code = makeCode();
       const token = makeToken();
       const seats = { w: null, b: null, [color]: newSeat(token, now()) };
-      rooms.set(code, { code, seats, game: new Game(), round: 1, drawOffer: null, offered: {}, rematch: new Set() });
+      rooms.set(code, {
+        code, seats, game: new Game(), round: 1, drawOffer: null, offered: {}, rematch: new Set(),
+        clock: createClock(clock), listed: listed === true, watchers: new Set(), made: now(),
+      });
       return { code, token, color };
     },
 
@@ -209,11 +253,49 @@ export function createRoomHub({
       };
     },
 
+    // Looks on without a seat. Returns a function that stops.
+    watch(code, send) {
+      const room = find(code);
+      if (room.watchers.size >= MAX_WATCHERS) throw refuse(429, 'too_many', 'Too many people are watching that game.');
+      room.watchers.add(send);
+      tell(room);
+      return () => {
+        if (room.watchers.delete(send)) tell(room);
+      };
+    },
+
+    // The listed rooms with something to offer: a seat to take, or a game to
+    // watch. Those waiting come first, then the newest.
+    lobby() {
+      sweep();
+      return [...rooms.values()]
+        .filter((room) => room.listed && status(room) !== 'over'
+          && Object.values(room.seats).some((seat) => seat?.streams.size))
+        .sort((a, b) => (status(a) === status(b) ? b.made - a.made : status(a) === 'waiting' ? -1 : 1))
+        .slice(0, LOBBY_LIMIT)
+        .map((room) => ({
+          code: room.code,
+          status: status(room),
+          // The colour still to be taken, if any.
+          open: ['w', 'b'].find((c) => !room.seats[c]) ?? null,
+          clock: room.clock?.id ?? 'none',
+          move: room.game.state.fullmove,
+          watchers: room.watchers.size,
+        }));
+    },
+
     act(code, token, name, details = {}) {
       const { room, color } = seated(code, token);
       if (!Object.hasOwn(actions, name)) throw refuse(400, 'unknown_action', 'Unknown action.');
+      // A move that arrives after the flag has fallen is too late.
+      if (keepTime(room)) tell(room);
       actions[name](room, color, details);
       tell(room);
+    },
+
+    // Ends the games whose time has run out. Called often.
+    flags() {
+      for (const room of rooms.values()) if (keepTime(room)) tell(room);
     },
 
     // Sends everyone the time left to wait, as it passes.

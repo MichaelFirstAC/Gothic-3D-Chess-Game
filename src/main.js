@@ -26,6 +26,8 @@ import { createPuzzleMode } from './puzzleMode.js';
 import { createClock, formatTime } from './clock.js';
 import { RECORD_KEY, addGame, outcomeFor } from './computer/record.js';
 import { SAVE_KEY, packGame, unpackGame } from './savedGame.js';
+import { MATCHES_KEY, addMatch, makeMatch, outcomeText, replayMatch } from './matches.js';
+import { createMatchesDialog, matchPlayers } from './matchesDialog.js';
 import { load, save } from './storage.js';
 
 const NAMES = { w: 'White', b: 'Black' };
@@ -326,10 +328,10 @@ function renderHud() {
   $('offer').hidden = $('resign').hidden = over;
   $('after-game').hidden = !over;
   $('undo').hidden = !game.history.length;
-  for (const id of ['undo', 'claim', 'offer', 'resign', 'new-game', 'review']) $(id).disabled = busy;
+  for (const id of ['undo', 'claim', 'offer', 'resign', 'new-game', 'review', 'analyse']) $(id).disabled = busy;
   // A game lost on time stays lost: there is no time to take a move back into.
   if (gameClock?.flagged()) $('undo').hidden = true;
-  $('review').hidden = false;
+  $('review').hidden = $('analyse').hidden = false;
   dressComputer(check);
   dressHint();
   online.dress();
@@ -340,6 +342,7 @@ function render() {
   renderHud();
   renderMarks();
   noteResult();
+  noteMatch();
   saveGame();
   // Whatever just changed, it may now be the computer's move.
   computer.poke();
@@ -350,13 +353,15 @@ async function announceResult() {
   const { main, detail } = resultText(game.result);
   if (online.active) {
     const answer = await ask(main, detail, [
-      ...(online.opponentLeft ? [] : [{ label: 'Rematch', value: 'rematch' }]),
+      ...(online.opponentLeft || online.watching ? [] : [{ label: 'Rematch', value: 'rematch' }]),
       { label: 'Inquisition', value: 'review' },
+      { label: 'Analyse', value: 'analyse' },
       { label: 'View board', value: 'stay' },
-      { label: 'Leave match', value: 'leave' },
+      { label: online.watching ? 'Stop watching' : 'Leave match', value: 'leave' },
     ]);
     if (answer === 'rematch') online.rematch();
     if (answer === 'review') reviewCurrentGame();
+    if (answer === 'analyse') analyseCurrentGame();
     if (answer === 'leave') online.leave();
     return;
   }
@@ -364,6 +369,7 @@ async function announceResult() {
   const verdict = versus && game.result.winner ? (game.result.winner === versus.human ? 'You win' : 'The computer wins') : main;
   const choice = await ask(verdict, detail, [
     { label: 'Inquisition', value: 'review' },
+    { label: 'Analyse', value: 'analyse' },
     { label: 'New game', value: 'new' },
     { label: 'View board', value: 'stay' },
     { label: 'Main menu', value: 'menu' },
@@ -371,6 +377,7 @@ async function announceResult() {
   if (choice === 'new') newGame();
   if (choice === 'menu') showMenu();
   if (choice === 'review') reviewCurrentGame();
+  if (choice === 'analyse') analyseCurrentGame();
 }
 
 // ---------------------------------------------------------------- review
@@ -463,18 +470,126 @@ const analysis = createAnalysisMode({
   sound: (name) => audio.play(name),
   // The position of the game being played, once it has gone anywhere.
   gamePosition: () => (game.history.length ? game.state : null),
-  // Back to the starting page, with the game left as it was.
+  // Back to wherever it was asked for, with the game left as it was.
   exit() {
+    const toBoard = analysisFromBoard;
+    analysisFromBoard = false;
     syncPieces();
     render();
+    if (toBoard) {
+      // The study may have been looked at from the other side.
+      turnCamera(analysisSide);
+      return;
+    }
     cameraMoved = false;
     showMenu();
   },
 });
 
+// Whether the analysis board was opened from a game, and how that was seen.
+let analysisFromBoard = false;
+let analysisSide = 'w';
+
+function analyseCurrentGame() {
+  if (busy || review.active || analysis.active || !game.history.length) return;
+  analysisFromBoard = !onMenu();
+  analysisSide = viewSide;
+  showBoard();
+  showHintArrow(null);
+  selected = hovered = -1;
+  canvas.classList.remove('pointing');
+  analysis.openGame({ start: game.history[0].state, history: game.history.slice() });
+}
+
+// ---------------------------------------------------------------- past matches
+
+const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+// Keeps the game on the board among the past matches.
+function keepMatch(id, details) {
+  save(MATCHES_KEY, addMatch(load(MATCHES_KEY), makeMatch(game, {
+    id, date: Date.now(), packed: packGame, ...details,
+  })));
+}
+
+const localDetails = () => {
+  const versus = computer.setup;
+  return versus ? { kind: 'computer', side: versus.human, level: versus.level } : { kind: 'two' };
+};
+
+// The online game last kept, so that it is not written over and over.
+let keptOnline = '';
+
+// A game is kept when it ends, and again if it is taken back and ends otherwise.
+function noteMatch() {
+  if (!game.result || !game.history.length) return;
+  if (online.active) {
+    // Only a game you played in, not one you watched.
+    if (!online.color) return;
+    const id = online.matchId;
+    if (keptOnline === id) return;
+    keptOnline = id;
+    keepMatch(id, { kind: 'online', side: online.color });
+    return;
+  }
+  if (localGame) return;
+  const ending = `${game.history.length} ${game.result.winner} ${game.result.reason}`;
+  if (notes.ending === ending) return;
+  notes.ending = ending;
+  notes.id ??= newId();
+  keepMatch(notes.id, localDetails());
+}
+
+// A game given up for a new one is kept as it stood.
+function keepUnfinished() {
+  if (game.result || game.history.length < 2 || online.active) return;
+  keepMatch(notes.id ?? newId(), localDetails());
+}
+
+// A past match in the form the review takes.
+function reviewMatch(match) {
+  const played = replayMatch(match);
+  if (busy || review.active || !played) return;
+  reviewFromMenu = onMenu();
+  showBoard();
+  showHintArrow(null);
+  selected = hovered = -1;
+  canvas.classList.remove('pointing');
+  sideBeforeImport = viewSide;
+  const players = matchPlayers(match);
+  review.open({
+    ...played,
+    side: match.side ?? undefined,
+    players,
+    title: `${players.w} vs ${players.b}`,
+    resultText: outcomeText(match),
+  });
+  if (match.side) turnCamera(match.side);
+}
+
+function analyseMatch(match) {
+  const played = replayMatch(match);
+  if (busy || review.active || !played) return;
+  analysisFromBoard = false;
+  showBoard();
+  showHintArrow(null);
+  selected = hovered = -1;
+  canvas.classList.remove('pointing');
+  analysis.openGame(played);
+}
+
+const matchesDialog = createMatchesDialog({
+  review: reviewMatch,
+  analyse: analyseMatch,
+  reviewCurrent: () => reviewCurrentGame(),
+  import: () => importGame(),
+  current: () => unfinished(),
+});
+
 function openAnalysis() {
   // A move still being made in the game is let finish first.
   if (busy || review.active) return;
+  analysisFromBoard = false;
   showBoard();
   showHintArrow(null);
   selected = hovered = -1;
@@ -540,7 +655,11 @@ function takeUpSavedGame() {
   if (!found) return;
   const { saved } = found;
   game = found.game;
-  notes = { helped: Boolean(saved.helped), recorded: Boolean(saved.recorded) };
+  notes = {
+    helped: Boolean(saved.helped), recorded: Boolean(saved.recorded),
+    // Which past match it is, if it has ended before.
+    id: saved.id, ending: saved.ending,
+  };
   if (saved.computer) computer.sit(saved.computer);
   gameClock = saved.clock ? createClock(saved.clock.id, saved.clock.left) : null;
   viewSide = computer.setup?.human ?? 'w';
@@ -572,20 +691,25 @@ function clockSide() {
 }
 
 function showClocks() {
-  $('clocks').hidden = !gameClock || online.active;
-  if (!gameClock) return;
-  const left = gameClock.left;
+  // In a match the server keeps the time; otherwise the game's own clock does.
+  const shown = online.active ? online.clock : gameClock;
+  $('clocks').hidden = !shown;
+  if (!shown) return;
+  const left = shown.left;
   for (const colour of ['w', 'b']) {
     const box = $(`clock-${colour}`);
     box.querySelector('time').textContent = formatTime(left[colour]);
-    box.classList.toggle('running', gameClock.running === colour);
+    box.classList.toggle('running', shown.running === colour);
     box.classList.toggle('low', left[colour] < 20000);
   }
 }
 
 let savedSecond = 0;
 function tickClock() {
-  if (!gameClock) return;
+  if (!gameClock) {
+    if (online.active) showClocks();
+    return;
+  }
   // During an online match this stops the clock of the game left waiting.
   gameClock.tick(performance.now(), clockSide());
   const out = gameClock.flagged();
@@ -748,8 +872,8 @@ function showOnline(next) {
   selected = hovered = -1;
   canvas.classList.remove('pointing');
   busy = false;
-  // The review holds the board until it is left.
-  if (!review.active) {
+  // The review and the analysis board hold it until they are left.
+  if (!review.active && !analysis.active) {
     syncPieces();
     render();
   }
@@ -767,20 +891,22 @@ const online = createOnlineMode({
     game = next;
     showBoard();
     showOnline(next);
-    turnCamera(color);
+    // Someone watching looks on from White's side.
+    turnCamera(color ?? 'w');
   },
   show(next, color, newRound) {
     if (newRound) {
       // A rematch begins: the last game's review and result are put away.
       if (dialog.open) dialog.close();
       if (review.active) review.close();
+      if (analysis.active) analysis.close();
     }
     showOnline(next);
-    if (newRound) turnCamera(color);
+    if (newRound && color) turnCamera(color);
   },
   // The other player's move, already made in `next`.
   async animate(next) {
-    if (review.active) return;
+    if (review.active || analysis.active) return;
     busy = true;
     selected = hovered = -1;
     render();
@@ -792,16 +918,20 @@ const online = createOnlineMode({
   },
   ended() {
     audio.play(resultSound(game.result));
-    if (!review.active) announceResult();
+    if (!review.active && !analysis.active) announceResult();
+    else noteMatch();
   },
   render() {
-    if (!review.active) render();
+    if (!review.active && !analysis.active) render();
   },
   confirm: (title, text, yes) => confirmAction(title, text, yes),
   // The match is left: the game that was here comes back.
   end() {
     if (dialog.open) dialog.close();
     if (review.active) review.close();
+    // It must not take the board back to the match as it goes.
+    analysisFromBoard = false;
+    if (analysis.active) analysis.close();
     game = localGame ?? new Game();
     localGame = null;
     busy = false;
@@ -890,6 +1020,7 @@ async function announceAfter(settled) {
 // A new game of the same kind as the last, unless `kind` says otherwise:
 // null for two players, or the computer's { level, choice }. Likewise the clock.
 function newGame(kind = computer.setup, clock = gameClock?.id ?? 'none') {
+  keepUnfinished();
   const wasComputer = Boolean(computer.setup);
   computer.leave();
   dropHint();
@@ -1161,6 +1292,7 @@ $('menu-online').addEventListener('click', () => {
   else ask('Not available yet', 'Playing online is not open yet. It is planned for a future update.', [{ label: 'OK', value: false }]);
 });
 $('review').addEventListener('click', reviewCurrentGame);
+$('analyse').addEventListener('click', analyseCurrentGame);
 
 $('show-moves').addEventListener('click', () => {
   const list = $('history');
@@ -1234,19 +1366,7 @@ const playDialog = createPlayDialog(async ({ computer: kind, clock }) => {
   newGame(kind, clock);
 });
 $('menu-play').addEventListener('click', () => playDialog.open());
-$('menu-review').addEventListener('click', async () => {
-  if (!game.history.length) {
-    importGame();
-    return;
-  }
-  const choice = await ask('Review', 'Which game shall the Inquisition judge?', [
-    { label: 'The last one played here', value: 'last' },
-    { label: 'Import a game', value: 'import' },
-    { label: 'Cancel', value: false },
-  ]);
-  if (choice === 'last') reviewCurrentGame();
-  if (choice === 'import') importGame();
-});
+$('menu-review').addEventListener('click', () => matchesDialog.open());
 
 const settings = $('settings');
 function openSettings() {

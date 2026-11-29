@@ -7,7 +7,7 @@ import { CLOCKS, createClock, formatTime } from '../src/clock.js';
 import { addGame, emptyRecord, outcomeFor, readRecord } from '../src/computer/record.js';
 import { chooseSquare } from '../src/pick.js';
 import { asStrong, judgeAttempt } from '../src/puzzles/check.js';
-import { PUZZLES, firstUnsolved, markSolved, puzzleKey } from '../src/puzzles/list.js';
+import { PUZZLES, SETS, firstUnsolved, markSolved, puzzleKey } from '../src/puzzles/list.js';
 import { MOMENTS } from '../src/famousMoments.js';
 import { stage } from '../src/showcase.js';
 
@@ -139,13 +139,14 @@ test('every puzzle is a famous move that can be set up, and a mistake is none', 
 });
 
 test('a solve without help is kept, and the first unsolved comes next', () => {
-  let solved = markSolved({}, PUZZLES[0], true);
-  assert.equal(solved[puzzleKey(PUZZLES[0])], 'helped');
-  solved = markSolved(solved, PUZZLES[0], false);
-  solved = markSolved(solved, PUZZLES[0], true);
-  assert.equal(solved[puzzleKey(PUZZLES[0])], 'clean');
-  assert.equal(firstUnsolved(solved), 1);
-  assert.equal(firstUnsolved({}), 0);
+  const key = puzzleKey(PUZZLES[0]);
+  let solved = markSolved({}, key, true);
+  assert.equal(solved[key], 'helped');
+  solved = markSolved(solved, key, false);
+  solved = markSolved(solved, key, true);
+  assert.equal(solved[key], 'clean');
+  assert.equal(firstUnsolved(solved, SETS.famous), 1);
+  assert.equal(firstUnsolved({}, SETS.ladder), 0);
 });
 
 test('another move counts only if it is worth about as much', () => {

@@ -1,6 +1,8 @@
 // The HTTP face of the online rooms, mounted at /api/room.
 //   POST /api/room          { action, ... }   create, join or act in a game
 //   GET  /api/room/events   ?code=&token=     a stream of the room's state
+//   GET  /api/room/events   ?code=&watch=1    the same, for an onlooker
+//   GET  /api/room/lobby                      the rooms open to all
 // It needs a process that stays running and keeps its memory, so it is not one
 // of the serverless functions in api/.
 import { HttpError, clientAddress, createRateLimiter, isCrossSite, readJson, sendError, sendJson } from './http.js';
@@ -9,15 +11,19 @@ import { createRoomHub } from './rooms.js';
 const MAX_BODY_BYTES = 2048;
 const HEARTBEAT_MS = 20000;
 const REFRESH_MS = 5000;
+const FLAG_MS = 200;
 
 export function createRoomHandler({
   hub = createRoomHub(),
   // Limits on making rooms and on guessing codes, for each address.
   allowCreate = createRateLimiter({ max: 12, windowMs: 10 * 60 * 1000 }),
   allowJoin = createRateLimiter({ max: 30, windowMs: 5 * 60 * 1000 }),
+  // Watching also tries a code. A dropped connection tries again by itself.
+  allowWatch = createRateLimiter({ max: 90, windowMs: 5 * 60 * 1000 }),
   log = console.error,
 } = {}) {
   setInterval(() => hub.refresh(), REFRESH_MS).unref?.();
+  setInterval(() => hub.flags(), FLAG_MS).unref?.();
 
   function stream(req, res, query) {
     let close = null;
@@ -25,7 +31,11 @@ export function createRoomHandler({
     // Held back until the seat is accepted, so that a refusal is a plain error.
     const waiting = [];
     const write = (state) => res.write(`data: ${JSON.stringify(state)}\n\n`);
-    close = hub.connect(query.get('code'), query.get('token'), (state) => (open ? write(state) : waiting.push(state)));
+    const send = (state) => (open ? write(state) : waiting.push(state));
+    if (query.get('watch')) {
+      if (!allowWatch(clientAddress(req))) throw new HttpError(429, 'rate_limited', 'Too many tries. Wait a few minutes.');
+      close = hub.watch(query.get('code'), send);
+    } else close = hub.connect(query.get('code'), query.get('token'), send);
     res.statusCode = 200;
     res.setHeader('content-type', 'text/event-stream; charset=utf-8');
     res.setHeader('cache-control', 'no-store, no-transform');
@@ -51,7 +61,7 @@ export function createRoomHandler({
     const tooMany = () => new HttpError(429, 'rate_limited', 'Too many tries. Wait a few minutes.');
     if (action === 'create') {
       if (!allowCreate(clientAddress(req))) throw tooMany();
-      sendJson(res, 200, hub.create(body.colour));
+      sendJson(res, 200, hub.create(body.colour, { clock: body.clock, listed: body.listed }));
     } else if (action === 'join') {
       if (!allowJoin(clientAddress(req))) throw tooMany();
       sendJson(res, 200, hub.join(body.code));
@@ -66,6 +76,7 @@ export function createRoomHandler({
       // The mount point has been taken off the front of the address.
       const url = new URL(req.url, 'http://room');
       if (req.method === 'GET' && url.pathname === '/events') stream(req, res, url.searchParams);
+      else if (req.method === 'GET' && url.pathname === '/lobby') sendJson(res, 200, { rooms: hub.lobby() });
       else if (req.method === 'POST' && url.pathname === '/') await post(req, res);
       else sendJson(res, 405, { error: 'method_not_allowed', message: 'Not supported.' });
     } catch (error) {

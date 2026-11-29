@@ -1,14 +1,16 @@
-// Puzzles from the famous games: find the move that was played. Another move the
-// engine rates as strong also counts, so that good chess is never called wrong.
-import { applyMove, colorOf, inCheck, legalMoves, moveToUci, squareName, toSan } from './engine.js';
+// Puzzles: a training ladder from easy to hard, whose solutions may run to
+// several moves, and the moves played in famous games. In those, another move
+// the engine rates as strong also counts.
+import { applyMove, colorOf, inCheck, legalMoves, moveToUci, squareName, toSan, uciToMove } from './engine.js';
 import { createStockfish } from './analysis/stockfish.js';
 import { createStockfishWorker } from './analysis/stockfishWorker.js';
 import { judgeAttempt } from './puzzles/check.js';
-import { PUZZLES, PUZZLE_KEY, firstUnsolved, markSolved, puzzleKey } from './puzzles/list.js';
+import { PUZZLE_KEY, SETS, firstUnsolved, markSolved } from './puzzles/list.js';
 import { stage } from './showcase.js';
 import { load, save } from './storage.js';
 
 const DEPTH = 16;
+const SET_KEY = 'gothic-puzzle-set';
 const NAMES = { w: 'White', b: 'Black' };
 const $ = (id) => document.getElementById(id);
 
@@ -18,9 +20,10 @@ const $ = (id) => document.getElementById(id);
 //   face(colour), exit() }
 export function createPuzzleMode(view) {
   let active = false;
+  let set = 'ladder';
   let index = 0;
   let solved = {};
-  let puzzle = null; // { moment, before, prior, answer, san }
+  let puzzle = null; // { item, start, line, step, state, history, helped, san }
   // 'solving', 'busy' while a move is made or checked, then 'solved' (the game's
   // move) or 'strong' (another as good, with the move left on the board)
   let phase = 'solving';
@@ -41,16 +44,16 @@ export function createPuzzleMode(view) {
   };
 
   const movesFrom = (square) => (puzzle && phase === 'solving'
-    ? legalMoves(puzzle.before).filter((m) => m.from === square) : []);
-  const answerMove = () => legalMoves(puzzle.before).find((m) => moveToUci(m) === puzzle.answer);
+    ? legalMoves(puzzle.state).filter((m) => m.from === square) : []);
+  const answerMove = () => uciToMove(puzzle.state, puzzle.line[puzzle.step]);
 
   // ---------------------------------------------------------------- showing
 
   function marks() {
     const list = [];
-    const last = tried?.move ?? puzzle.prior.at(-1)?.move;
+    const last = tried?.move ?? puzzle.history.at(-1)?.move;
     if (last) list.push({ square: last.from, style: 'last' }, { square: last.to, style: 'last' });
-    const state = tried ? applyMove(puzzle.before, tried.move) : puzzle.before;
+    const state = tried ? applyMove(puzzle.state, tried.move) : puzzle.state;
     if (inCheck(state)) list.push({ square: state.board.indexOf(state.turn === 'w' ? 'K' : 'k'), style: 'check' });
     if (phase === 'solving' && hint) {
       list.push({ square: answerMove().from, style: 'hint' });
@@ -76,24 +79,59 @@ export function createPuzzleMode(view) {
     box.className = kind;
   }
 
+  // What is asked. For the famous games, the title would give the move away.
+  function prompt() {
+    const side = NAMES[puzzle.start.before.turn];
+    const { item } = puzzle;
+    if (item.moment) return `${side} to move. Find the move played in the game.`;
+    const count = (puzzle.line.length + 1) / 2;
+    if (item.mate) return `${side} to move. Mate in ${count}.`;
+    return count > 1 ? `${side} to move. Find the winning combination: ${count} moves.` : `${side} to move. Find the winning move.`;
+  }
+
+  // The solution in the usual notation.
+  function solutionText() {
+    let state = puzzle.start.before;
+    return puzzle.line.map((uci, i) => {
+      const move = uciToMove(state, uci);
+      const number = state.turn === 'w' ? `${state.fullmove}. ` : i ? '' : `${state.fullmove}… `;
+      const text = number + toSan(state, move);
+      state = applyMove(state, move);
+      return text;
+    }).join(' ');
+  }
+
+  function listing(puzzles) {
+    const groups = new Map();
+    puzzles.forEach((item, i) => {
+      if (!groups.has(item.group)) groups.set(item.group, []);
+      groups.get(item.group).push(new Option(`${solved[item.key] ? '✓ ' : ''}${item.label}`, String(i), false, i === index));
+    });
+    return [...groups].map(([name, options]) => {
+      const group = document.createElement('optgroup');
+      group.label = name;
+      group.append(...options);
+      return group;
+    });
+  }
+
   function panel() {
-    const { moment, before, san } = puzzle;
+    const { item } = puzzle;
     const done = phase === 'solved' || phase === 'strong';
-    const count = PUZZLES.filter((m) => solved[puzzleKey(m)]).length;
-    $('puzzle-count').textContent = `${count} of ${PUZZLES.length} solved`;
-    $('puzzle-who').textContent = moment.who;
-    // The title and the note would give the move away.
-    $('puzzle-title').textContent = done ? moment.title : `${NAMES[before.turn]} to move. Find the move played in the game.`;
-    $('puzzle-note').textContent = phase === 'solved' ? `${san}. ${moment.note}` : '';
+    const puzzles = SETS[set];
+    const count = puzzles.filter((p) => solved[p.key]).length;
+    $('puzzle-count').textContent = `${count} of ${puzzles.length} solved`;
+    $('puzzle-who').textContent = item.moment ? item.moment.who : `${item.label} · ${item.group}`;
+    $('puzzle-title').textContent = !done ? prompt() : item.moment ? item.moment.title : 'Solved';
+    $('puzzle-note').textContent = phase !== 'solved' ? '' : item.moment ? `${puzzle.san}. ${item.moment.note}` : solutionText();
     $('puzzle-hint').hidden = phase !== 'solving' || hint > 1;
     $('puzzle-hint').textContent = hint ? 'Show move' : 'Hint';
     $('puzzle-again').hidden = !done;
     $('puzzle-again').textContent = phase === 'strong' ? 'Find the game’s move' : 'Try again';
-    $('puzzle-previous').disabled = $('puzzle-next').disabled = phase === 'busy';
-    $('puzzle-pick').disabled = phase === 'busy';
-    $('puzzle-pick').replaceChildren(...PUZZLES.map((m, i) => new Option(
-      `${solved[puzzleKey(m)] ? '✓ ' : ''}Puzzle ${i + 1}: ${m.who}`, String(i), false, i === index,
-    )));
+    const busy = phase === 'busy';
+    for (const id of ['previous', 'next', 'pick', 'set-ladder', 'set-famous']) $(`puzzle-${id}`).disabled = busy;
+    for (const name of Object.keys(SETS)) $(`puzzle-set-${name}`).setAttribute('aria-pressed', String(name === set));
+    $('puzzle-pick').replaceChildren(...listing(puzzles));
   }
 
   function refresh() {
@@ -103,19 +141,15 @@ export function createPuzzleMode(view) {
 
   function show(i) {
     visit += 1;
-    index = (i + PUZZLES.length) % PUZZLES.length;
-    const moment = PUZZLES[index];
-    const scene = stage(moment);
-    puzzle = {
-      moment,
-      before: scene.before,
-      prior: scene.history.slice(0, -1),
-      answer: moveToUci(scene.entry.move),
-      san: scene.move,
-    };
+    const puzzles = SETS[set];
+    index = (i + puzzles.length) % puzzles.length;
+    const item = puzzles[index];
+    const start = item.build();
+    puzzle = { item, start, line: start.line, helped: false };
+    puzzle.san = item.moment ? stage(item.moment).move : '';
     reset();
     say('');
-    view.face(scene.before.turn);
+    view.face(start.before.turn);
   }
 
   // The position as it was set.
@@ -124,7 +158,11 @@ export function createPuzzleMode(view) {
     tried = null;
     hint = 0;
     selected = hovered = -1;
-    view.sync(puzzle.before, puzzle.prior);
+    // Where the solution has got to.
+    puzzle.step = 0;
+    puzzle.state = puzzle.start.before;
+    puzzle.history = puzzle.start.prior;
+    view.sync(puzzle.state, puzzle.history);
     refresh();
   }
 
@@ -132,11 +170,32 @@ export function createPuzzleMode(view) {
 
   function succeed(how) {
     phase = how;
-    solved = markSolved(solved, puzzle.moment, hint > 0);
+    solved = markSolved(solved, puzzle.item.key, puzzle.helped);
     save(PUZZLE_KEY, solved);
     view.sound('check');
-    if (how === 'solved') say('Solved! That is the move played in the game.', 'good');
-    else say('That is a strong move too, so it counts. A different one was played in the game.', 'good');
+    if (how === 'strong') say('That is a strong move too, so it counts. A different one was played in the game.', 'good');
+    else say(puzzle.item.moment ? 'Solved! That is the move played in the game.' : 'Solved!', 'good');
+    refresh();
+  }
+
+  // The right move, with more to come: the reply is made, and it is your turn
+  // again.
+  async function carryOn(entry, own) {
+    puzzle.history = [...puzzle.history, entry];
+    puzzle.state = applyMove(puzzle.state, entry.move);
+    tried = null;
+    say('Right. Keep going.', 'good');
+    refresh();
+    const move = uciToMove(puzzle.state, puzzle.line[puzzle.step + 1]);
+    const reply = { state: puzzle.state, move, san: toSan(puzzle.state, move) };
+    await view.animate(move, [...puzzle.history, reply]);
+    if (own !== visit) return;
+    puzzle.history = [...puzzle.history, reply];
+    puzzle.state = applyMove(puzzle.state, move);
+    puzzle.step += 2;
+    hint = 0;
+    phase = 'solving';
+    say(`${reply.san} was the reply. Your move.`, 'good');
     refresh();
   }
 
@@ -146,7 +205,7 @@ export function createPuzzleMode(view) {
     let move = options[0];
     selected = hovered = -1;
     if (move.promotion) {
-      const letter = await view.promotion(puzzle.before.turn, squareName(to));
+      const letter = await view.promotion(puzzle.state.turn, squareName(to));
       if (own !== visit) return;
       move = options.find((m) => m.promotion === letter);
       if (!move) {
@@ -156,32 +215,45 @@ export function createPuzzleMode(view) {
     }
     phase = 'busy';
     tried = { move };
-    const entry = { state: puzzle.before, move, san: toSan(puzzle.before, move) };
+    const entry = { state: puzzle.state, move, san: toSan(puzzle.state, move) };
     say('');
     refresh();
-    await view.animate(move, [...puzzle.prior, entry]);
+    await view.animate(move, [...puzzle.history, entry]);
     if (own !== visit) return;
     const uci = moveToUci(move);
-    let verdict;
+    const after = applyMove(puzzle.state, move);
+    // Any checkmate solves the puzzle there and then.
+    const mates = inCheck(after) && !legalMoves(after).length;
+    const right = uci === puzzle.line[puzzle.step];
+    if (right && !mates && puzzle.step + 1 < puzzle.line.length) {
+      await carryOn(entry, own);
+      return;
+    }
+    let verdict = right ? 'played' : mates ? 'strong' : 'no';
     let trouble = '';
-    try {
-      if (uci !== puzzle.answer) say('Checking your move…');
-      verdict = await judgeAttempt({ state: puzzle.before, uci, answer: puzzle.answer }, evaluate);
-    } catch (error) {
-      stopEngine();
-      trouble = `The engine could not check that move. ${error.message}`;
+    // In a famous position another strong move counts too. The training
+    // puzzles were checked to have only one.
+    if (!right && !mates && puzzle.item.moment) {
+      try {
+        say('Checking your move…');
+        verdict = await judgeAttempt({ state: puzzle.state, uci, answer: puzzle.line[0] }, evaluate);
+      } catch (error) {
+        stopEngine();
+        trouble = `The engine could not check that move. ${error.message}`;
+      }
     }
     if (own !== visit) return;
-    if (verdict === 'played') succeed('solved');
+    // Mating another way is simply a solution, where there is no game's move.
+    if (verdict === 'played' || (mates && !puzzle.item.moment)) succeed('solved');
     else if (verdict === 'strong') succeed('strong');
     else {
       say(trouble || `${entry.san} is not the move. Try again.`, 'bad');
       view.sound('illegal');
       tried = null;
       refresh();
-      await view.unanimate(entry, puzzle.prior);
+      await view.unanimate(entry, puzzle.history);
       if (own !== visit) return;
-      view.sync(puzzle.before, puzzle.prior);
+      view.sync(puzzle.state, puzzle.history);
       phase = 'solving';
       refresh();
     }
@@ -193,8 +265,8 @@ export function createPuzzleMode(view) {
       attempt(selected, square);
       return;
     }
-    const piece = square >= 0 ? puzzle.before.board[square] : null;
-    if (piece && colorOf(piece) === puzzle.before.turn && square !== selected) {
+    const piece = square >= 0 ? puzzle.state.board[square] : null;
+    if (piece && colorOf(piece) === puzzle.state.turn && square !== selected) {
       selected = square;
       view.sound('select');
     } else selected = -1;
@@ -215,8 +287,9 @@ export function createPuzzleMode(view) {
   $('puzzle-hint').addEventListener('click', () => {
     if (phase !== 'solving') return;
     hint += 1;
+    puzzle.helped = true;
     selected = -1;
-    say(hint > 1 ? `The move is ${puzzle.san}. Play it on the board.` : 'The piece to move is marked.');
+    say(hint > 1 ? `The move is ${toSan(puzzle.state, answerMove())}. Play it on the board.` : 'The piece to move is marked.');
     refresh();
   });
   $('puzzle-again').addEventListener('click', () => {
@@ -227,6 +300,14 @@ export function createPuzzleMode(view) {
   $('puzzle-next').addEventListener('click', () => show(index + 1));
   $('puzzle-pick').addEventListener('change', (event) => show(Number(event.target.value)));
   $('puzzle-exit').addEventListener('click', close);
+  for (const name of Object.keys(SETS)) {
+    $(`puzzle-set-${name}`).addEventListener('click', () => {
+      if (set === name) return;
+      set = name;
+      save(SET_KEY, set);
+      show(firstUnsolved(solved, SETS[set]));
+    });
+  }
 
   return {
     open() {
@@ -236,7 +317,8 @@ export function createPuzzleMode(view) {
       solved = kept && typeof kept === 'object' ? kept : {};
       document.body.classList.add('puzzling');
       $('puzzle').hidden = false;
-      show(firstUnsolved(solved));
+      set = Object.hasOwn(SETS, load(SET_KEY)) ? load(SET_KEY) : 'ladder';
+      show(firstUnsolved(solved, SETS[set]));
     },
     close,
     click,
@@ -255,6 +337,10 @@ export function createPuzzleMode(view) {
     },
     get active() { return active; },
     // Development aid.
-    get debug() { return puzzle && { index, phase, hint, answer: puzzle.answer, san: puzzle.san }; },
+    get debug() {
+      return puzzle && {
+        set, index, phase, hint, step: puzzle.step, line: puzzle.line, answer: puzzle.line[puzzle.step],
+      };
+    },
   };
 }

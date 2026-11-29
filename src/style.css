@@ -383,6 +383,18 @@ body.reviewing .review-controls { display: grid; grid-template-columns: repeat(4
   white-space: nowrap;
 }
 
+/* ---------------------------------------------------------------- past matches */
+
+#matches { width: min(560px, calc(100vw - 32px)); }
+#matches-none { color: var(--dim); }
+#matches-list { max-height: min(52dvh, 420px); overflow: auto; margin: 12px 0 0; padding: 0; list-style: none; text-align: left; }
+#matches-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; padding: 9px 4px; border-top: 1px solid var(--line); }
+.match-about { display: flex; flex-direction: column; min-width: 190px; flex: 1; }
+.match-when { color: var(--dim); font-size: 14px; }
+.match-actions { display: flex; gap: 6px; }
+.match-actions button { padding: 6px 9px; font-size: 13px; }
+#matches .settings-actions { flex-wrap: wrap; }
+
 /* ---------------------------------------------------------------- play */
 
 #play { width: min(420px, calc(100vw - 32px)); }
@@ -439,10 +451,25 @@ body.puzzling .play-only { display: none !important; }
 #puzzle-message.bad { color: #ff8a7d; }
 #puzzle > div { display: flex; flex-wrap: wrap; gap: 6px; }
 #puzzle button { padding: 7px 11px; }
+#puzzle button[aria-pressed='true'] { border-color: var(--gold); color: var(--gold); }
 
 /* ---------------------------------------------------------------- online */
 
-#online { width: min(400px, calc(100vw - 32px)); }
+#online { width: min(460px, calc(100vw - 32px)); }
+#online-clock { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin: 0 0 8px; padding: 6px 8px 9px; border: 1px solid var(--line); }
+#online-clock legend { padding: 0 6px; color: var(--dim); }
+#online-clock label { display: flex; gap: 5px; align-items: center; }
+.online-listed { display: flex; gap: 7px; align-items: center; justify-content: center; margin-bottom: 9px; }
+#online-watch-code { margin-top: 8px; padding: 7px 14px; }
+#lobby { margin-top: 14px; border-top: 1px solid var(--line); }
+#lobby h3 { margin: 9px 0 0; font: 700 14px 'Cinzel', serif; color: var(--gold); letter-spacing: 0.1em; }
+#online #lobby-note { margin: 5px 0 0; color: var(--dim); }
+#lobby-note:empty { display: none; }
+#lobby-list { max-height: 190px; overflow: auto; margin: 6px 0 0; padding: 0; list-style: none; text-align: left; }
+#lobby-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 2px; border-top: 1px solid var(--line); }
+#lobby-list span { display: flex; flex-direction: column; }
+#lobby-list small { color: var(--dim); font-size: 14px; }
+#lobby-list button { padding: 6px 14px; }
 #online p { margin: 10px 0 0; }
 .online-colour { display: flex; justify-content: center; gap: 16px; margin-bottom: 10px; }
 .online-colour label { display: flex; gap: 5px; align-items: center; }

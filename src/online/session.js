@@ -51,15 +51,31 @@ export function createSession({
   };
 
   return {
-    create: (colour) => enter({ action: 'create', colour }),
+    create: (colour, options = {}) => enter({ ...options, action: 'create', colour }),
     join: (code) => enter({ action: 'join', code }),
     // The seat held before a reload, if any.
     resume() {
       try {
         const saved = JSON.parse(storage.getItem(KEY));
-        if (saved?.code && saved?.token) seat = saved;
+        if (saved?.code && (saved.token || saved.watch)) seat = saved;
       } catch { /* nothing usable was kept */ }
       return Boolean(seat);
+    },
+    // Takes no seat: only looks on.
+    watch(code) {
+      remember({ code, watch: 1 });
+    },
+    // The rooms open to all.
+    async lobby() {
+      let response;
+      try {
+        response = await fetchImpl('/api/room/lobby');
+      } catch {
+        throw new Error('The game server could not be reached.');
+      }
+      const reply = await response.json().catch(() => null);
+      if (!Array.isArray(reply?.rooms)) throw new Error('Online play is not available on this server.');
+      return reply.rooms;
     },
     // onState(state), onLink(isUp), and onGone() when the seat no longer exists.
     listen({ onState, onLink, onGone }) {
@@ -83,5 +99,6 @@ export function createSession({
       remember(null);
     },
     get code() { return seat?.code ?? ''; },
+    get watching() { return Boolean(seat?.watch); },
   };
 }

@@ -1,11 +1,13 @@
-// Playing a friend through a room code: the lobby dialog, and the match on the
-// board. The rules of the room live on the server.
+// Playing and watching online: the lobby dialog, and the match on the board.
+// The rules of the room live on the server.
+import { CLOCKS } from './clock.js';
 import { moveToUci } from './engine.js';
 import { CODE_LENGTH, cleanCode } from './online/code.js';
 import { createMatch } from './online/match.js';
 import { createSession } from './online/session.js';
 
 const NAMES = { w: 'White', b: 'Black' };
+const LOBBY_MS = 3000; // how often the open rooms are asked after
 const $ = (id) => document.getElementById(id);
 
 // view: { begin(game, color), show(game, color, newRound), animate(game) => Promise,
@@ -16,6 +18,9 @@ export function createOnlineMode(view, session = createSession()) {
   let linked = true;
   let waitingFor = ''; // the code being waited on, in the lobby
   let problem = '';
+  let watching = false; // looking on, without a seat
+  let clock = null; // the server's latest word on the clocks, and when it came
+  let poll = 0;
   const dialog = $('online');
 
   // ---------------------------------------------------------------- the lobby
@@ -24,21 +29,76 @@ export function createOnlineMode(view, session = createSession()) {
     $('online-start').hidden = step !== 'start';
     $('online-waiting').hidden = step !== 'waiting';
     $('online-message').textContent = message;
+    $('online-watch-code').hidden = true;
     if (!dialog.open) dialog.showModal();
+    clearInterval(poll);
+    if (step === 'start') {
+      showRooms();
+      poll = setInterval(showRooms, LOBBY_MS);
+    }
   }
+
+  const clockName = (id) => CLOCKS.find((c) => c.id === id)?.name ?? 'No clock';
+
+  function lobbyRow(room) {
+    const item = document.createElement('li');
+    const about = document.createElement('span');
+    const title = document.createElement('strong');
+    const detail = document.createElement('small');
+    const waiting = room.status === 'waiting';
+    title.textContent = waiting ? `Waiting: play ${NAMES[room.open]}` : `In play: move ${room.move}`;
+    const onlookers = room.watchers ? ` · ${room.watchers} watching` : '';
+    detail.textContent = `${clockName(room.clock)} · Room ${room.code}${onlookers}`;
+    about.append(title, detail);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = waiting ? 'Play' : 'Watch';
+    button.dataset.code = room.code;
+    button.setAttribute('aria-label', `${button.textContent} room ${room.code}`);
+    button.addEventListener('click', () => enter(waiting
+      ? () => session.join(room.code) : () => session.watch(room.code), !waiting));
+    item.append(about, button);
+    return item;
+  }
+
+  let listed = ''; // what the lobby shows, so that it is only redrawn on change
+  async function showRooms() {
+    if (!dialog.open || $('online-start').hidden) return;
+    try {
+      const rooms = await session.lobby();
+      const next = JSON.stringify(rooms);
+      // A row being pointed at or focused must not be swapped out for nothing.
+      if (next !== listed || !$('lobby-list').childElementCount) $('lobby-list').replaceChildren(...rooms.map(lobbyRow));
+      listed = next;
+      $('lobby-note').textContent = rooms.length ? '' : 'No open games just now. Create a room to start one.';
+    } catch (error) {
+      $('lobby-list').replaceChildren();
+      $('lobby-note').textContent = error.message;
+    }
+  }
+
+  $('online-clock').append(...CLOCKS.map(({ id, name }) => {
+    const label = document.createElement('label');
+    const radio = Object.assign(document.createElement('input'), { type: 'radio', name: 'online-clock', value: id, checked: id === 'none' });
+    label.append(radio, ` ${name}`);
+    return label;
+  }));
 
   const busy = (yes) => {
     for (const id of ['online-create', 'online-join']) $(id).disabled = yes;
   };
 
-  async function enter(ask) {
+  async function enter(ask, onlooker = false) {
     busy(true);
     $('online-message').textContent = '';
+    $('online-watch-code').hidden = true;
     try {
       await ask();
+      watching = onlooker;
       listen();
     } catch (error) {
       $('online-message').textContent = error.message;
+      $('online-watch-code').hidden = error.code !== 'room_full';
     } finally {
       busy(false);
     }
@@ -59,11 +119,22 @@ export function createOnlineMode(view, session = createSession()) {
     });
     linked = true;
     problem = '';
+    clock = null;
     const own = match;
     session.listen({
       onState(state) {
         if (match !== own) return;
-        if (state.status === 'waiting') {
+        if (state.status === 'closed') {
+          problem = 'That room has closed.';
+          if (onBoard) view.render();
+          else {
+            drop();
+            lobby('start', 'That room has closed.');
+          }
+          return;
+        }
+        clock = state.clock && { ...state.clock, at: performance.now() };
+        if (state.status === 'waiting' && state.you) {
           waitingFor = state.code;
           $('online-room-code').textContent = state.code;
           const here = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
@@ -101,6 +172,8 @@ export function createOnlineMode(view, session = createSession()) {
     match = null;
     waitingFor = '';
     problem = '';
+    watching = false;
+    clock = null;
     if (onBoard) {
       onBoard = false;
       view.end();
@@ -127,9 +200,9 @@ export function createOnlineMode(view, session = createSession()) {
 
   async function leave() {
     if (!match) return true;
-    const playing = match.state?.status === 'playing' && !problem;
+    const playing = !watching && match.state?.status === 'playing' && !problem;
     if (playing && !(await view.confirm('Leave match', 'Leaving now resigns the game.', 'Leave'))) return false;
-    if (match.state && !problem) await session.act('leave').catch(() => {});
+    if (!watching && match.state && !problem) await session.act('leave').catch(() => {});
     drop();
     return true;
   }
@@ -141,6 +214,12 @@ export function createOnlineMode(view, session = createSession()) {
     const { state } = match;
     if (problem) return problem;
     if (!linked) return 'Connection lost. Reconnecting…';
+    if (watching) {
+      const gone = ['w', 'b'].filter((c) => ['away', 'left'].includes(state.players[c]))
+        .map((c) => `${NAMES[c]} ${state.players[c] === 'left' ? 'has left' : 'has disconnected'}.`);
+      if (state.status === 'playing' && state.drawOffer) gone.push(`${NAMES[state.drawOffer]} offers a draw.`);
+      return gone.join(' ');
+    }
     if (state.opponent === 'left') return 'Your opponent has left.';
     if (state.status === 'playing' && state.opponent === 'away') {
       return state.claimIn ? `Your opponent has disconnected. You can claim the game in ${Math.ceil(state.claimIn / 1000)}s.`
@@ -161,14 +240,19 @@ export function createOnlineMode(view, session = createSession()) {
     document.body.classList.toggle('online', active);
     $('online-bar').hidden = !active;
     $('online-rematch').hidden = !active;
-    $('to-menu').textContent = active ? 'Leave match' : 'Main menu';
+    $('to-menu').textContent = !active ? 'Main menu' : watching ? 'Stop watching' : 'Leave match';
+    document.body.classList.toggle('watching', active && watching);
     if (!active) return;
     const { state, game } = match;
     const playing = state.status === 'playing' && !game.result && !problem;
     const mine = game.state.turn === state.you;
-    if (!game.result) $('turn-main').textContent = mine ? 'Your move' : "Opponent's move";
+    if (!game.result) {
+      $('turn-main').textContent = watching ? `${NAMES[game.state.turn]} to move` : mine ? 'Your move' : "Opponent's move";
+    }
     const check = $('turn-detail').textContent;
-    $('turn-detail').textContent = [check, `You are ${NAMES[state.you]} · Room ${state.code}`].filter(Boolean).join(' · ');
+    const who = watching ? 'Watching' : `You are ${NAMES[state.you]}`;
+    const onlookers = state.watchers ? ` · ${state.watchers} watching` : '';
+    $('turn-detail').textContent = [check, `${who} · Room ${state.code}${onlookers}`].filter(Boolean).join(' · ');
     $('online-note').textContent = note();
     $('online-offer').hidden = !(playing && state.drawOffer && state.drawOffer !== state.you);
     $('online-claim-win').hidden = !(playing && state.opponent === 'away' && state.claimIn === 0);
@@ -179,14 +263,28 @@ export function createOnlineMode(view, session = createSession()) {
     $('resign').hidden = !playing;
     $('after-game').hidden = !(game.result || problem);
     $('online-rematch').hidden = !game.result;
-    $('review').hidden = !game.history.length;
+    $('review').hidden = $('analyse').hidden = !game.history.length;
+    // Someone looking on has nothing to do but look, and until the game is over
+    // no engine is at hand.
+    if (watching) {
+      for (const id of ['online-offer', 'online-claim-win', 'online-rematch', 'claim', 'offer', 'resign']) $(id).hidden = true;
+      $('after-game').hidden = !(game.result || problem);
+    }
   }
 
   // ---------------------------------------------------------------- controls
 
   $('online-create').addEventListener('click', () => enter(() => session.create(
     document.querySelector('input[name="online-colour"]:checked').value,
+    {
+      clock: document.querySelector('input[name="online-clock"]:checked').value,
+      listed: $('online-listed').checked,
+    },
   )));
+  $('online-watch-code').addEventListener('click', () => {
+    const code = cleanCode($('online-code').value);
+    enter(() => session.watch(code), true);
+  });
   $('online-join-form').addEventListener('submit', (event) => {
     event.preventDefault();
     const code = cleanCode($('online-code').value);
@@ -212,6 +310,7 @@ export function createOnlineMode(view, session = createSession()) {
   $('online-close').addEventListener('click', () => dialog.close());
   // Closing the lobby while still waiting gives the room up.
   dialog.addEventListener('close', () => {
+    clearInterval(poll);
     if (waitingFor) {
       session.act('leave').catch(() => {});
       drop();
@@ -236,8 +335,10 @@ export function createOnlineMode(view, session = createSession()) {
         url.searchParams.delete('room');
         window.history.replaceState(null, '', url);
       }
-      if (session.resume()) listen();
-      else if (invited) this.open(invited);
+      if (session.resume()) {
+        watching = session.watching;
+        listen();
+      } else if (invited) this.open(invited);
     },
     leave,
     dress,
@@ -252,7 +353,18 @@ export function createOnlineMode(view, session = createSession()) {
     offerDraw: () => act('offer-draw'),
     claimDraw: () => act('claim-draw'),
     rematch: () => act('rematch'),
-    canMove: () => Boolean(linked && !problem && match?.canMove()),
+    canMove: () => Boolean(linked && !problem && !watching && match?.canMove()),
+    get watching() { return watching; },
+    // Which game this is, among all that have been played.
+    get matchId() { return `online-${match?.state?.code}-${match?.state?.round}`; },
+    // The clocks as they stand at this moment, or null. The running one is
+    // counted down from the server's latest word.
+    get clock() {
+      if (!onBoard || !clock) return null;
+      const left = { ...clock.left };
+      if (clock.running) left[clock.running] = Math.max(0, left[clock.running] - (performance.now() - clock.at));
+      return { left, running: clock.running };
+    },
     get active() { return onBoard; },
     get color() { return match?.state?.you ?? null; },
     get opponentLeft() { return match?.state?.opponent === 'left'; },

@@ -108,6 +108,7 @@
         <div id="after-game" hidden>
           <button id="online-rematch" hidden>Rematch</button>
           <button id="review">Inquisition</button>
+          <button id="analyse">Analyse</button>
           <button id="new-game">New game</button>
         </div>
         <!-- In an online match: how things stand with the other player. -->
@@ -207,6 +208,10 @@
       <h2 id="puzzle-heading">Puzzles</h2>
       <p id="puzzle-count"></p>
     </header>
+    <div role="group" aria-label="Set of puzzles">
+      <button type="button" id="puzzle-set-ladder">Training</button>
+      <button type="button" id="puzzle-set-famous">Famous games</button>
+    </div>
     <select id="puzzle-pick" aria-label="Choose a puzzle"></select>
     <p id="puzzle-who"></p>
     <p id="puzzle-title" aria-live="polite"></p>
@@ -289,6 +294,18 @@
     </div>
   </aside>
 
+  <!-- Past matches, behind "Review". -->
+  <dialog id="matches" aria-labelledby="matches-title">
+    <h2 id="matches-title">Past matches</h2>
+    <p id="matches-none">No matches yet. Each game is saved here when it ends.</p>
+    <ol id="matches-list"></ol>
+    <div class="settings-actions">
+      <button type="button" id="matches-current">Review the game in progress</button>
+      <button type="button" id="matches-import">Import a game</button>
+      <button type="button" id="matches-close">Close</button>
+    </div>
+  </dialog>
+
   <!-- What "Play" offers. -->
   <dialog id="play" aria-labelledby="play-title">
     <h2 id="play-title">Play</h2>
@@ -333,12 +350,22 @@
         <label><input type="radio" name="online-colour" value="b"> Black</label>
         <label><input type="radio" name="online-colour" value="random" checked> Random</label>
       </div>
+      <fieldset id="online-clock">
+        <legend>Clock</legend>
+      </fieldset>
+      <label class="online-listed"><input type="checkbox" id="online-listed" checked> Show in the lobby, so that anyone can join or watch</label>
       <button type="button" id="online-create">Create room</button>
-      <p class="online-or">or join a friend</p>
+      <p class="online-or">or join with a code</p>
       <form id="online-join-form" class="import-form">
         <input id="online-code" type="text" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Room code" aria-label="Room code">
         <button type="submit" id="online-join">Join</button>
       </form>
+      <button type="button" id="online-watch-code" hidden>Watch that game instead</button>
+      <div id="lobby">
+        <h3>Lobby</h3>
+        <p id="lobby-note" aria-live="polite"></p>
+        <ul id="lobby-list"></ul>
+      </div>
     </section>
     <section id="online-waiting" hidden>
       <p>Send this code to your friend:</p>
