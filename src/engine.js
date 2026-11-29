@@ -459,6 +459,15 @@ export class Game {
     if (!this.result) this.result = { winner: null, reason: 'mutual agreement' };
   }
 
+  // `color`'s clock has run out (FIDE 6.9).
+  timeout(color) {
+    if (this.result) return;
+    const opponent = other(color);
+    this.result = canPossiblyMate(this.state.board, opponent)
+      ? { winner: opponent, reason: 'time' }
+      : { winner: null, reason: 'time running out, as the opponent has no way to checkmate' };
+  }
+
   resign(color = this.state.turn) {
     if (this.result) return;
     const opponent = other(color);

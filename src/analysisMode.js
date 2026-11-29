@@ -463,6 +463,9 @@ export function createAnalysisMode(view) {
     renderMarks();
   }
 
+  // Whether there is a piece there with a move to make.
+  const movable = (square) => !editing() && legalMoves(cursor.state).some((m) => m.from === square);
+
   // Whether clicking there would do anything, for the pointer and the glow.
   function useful(square) {
     if (square < 0) return false;
@@ -603,6 +606,7 @@ export function createAnalysisMode(view) {
     close,
     click,
     useful,
+    movable,
     // Squares a legal move can reach from the chosen piece.
     targets: () => targets().map((m) => m.to),
     hover(square) {

@@ -88,6 +88,27 @@ export function distanceToPiece(ray, piece) {
   return best * scale;
 }
 
+// Every one of `pieces` that the ray meets, the nearest first.
+export function piecesAlong(ray, pieces) {
+  return pieces
+    .map((piece) => ({ piece, distance: distanceToPiece(ray, piece) }))
+    .filter(({ distance }) => distance < Infinity)
+    .sort((a, b) => a.distance - b.distance)
+    .map(({ piece }) => piece);
+}
+
+// Which square a click means. `along` holds the squares of the pieces under the
+// pointer, nearest first, and `board` the square of the board under it (-1 for
+// none). A square in `targets` (where the piece in hand may go) comes first.
+// Otherwise a piece that can do nothing is looked past, to one behind it that
+// `usable` says can.
+export function chooseSquare({ along, board, targets, usable }) {
+  const nearest = along[0] ?? -1;
+  if (targets.includes(nearest)) return nearest;
+  if (targets.includes(board)) return board;
+  return along.find(usable) ?? (nearest >= 0 ? nearest : board);
+}
+
 // The nearest of `pieces` that the ray meets, or null.
 export function nearestPiece(ray, pieces) {
   let found = null;

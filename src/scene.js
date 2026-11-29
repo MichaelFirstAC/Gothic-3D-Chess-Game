@@ -361,12 +361,14 @@ export function createHighlights(scene) {
     // In a review, the squares of the move being judged.
     played: flat(new THREE.PlaneGeometry(0.98, 0.98), 0xffa200, 0.62),
     hover: flat(new THREE.PlaneGeometry(0.96, 0.96), 0xffffff, 0.13),
+    // A hint: the piece to move, and then where to.
+    hint: flat(new THREE.PlaneGeometry(0.96, 0.96), 0x2fd98a, 0.55),
     target: flat(new THREE.CircleGeometry(0.15, 32), 0x62f0b4, 0.8),
     capture: flat(new THREE.RingGeometry(0.4, 0.49, 40), 0xff5a4a, 0.95),
     check: flat(new THREE.PlaneGeometry(1, 1), 0xffffff, 0.9),
   };
   styles.check.material.map = glow;
-  const heights = { last: 0.004, played: 0.004, check: 0.006, selected: 0.008, hover: 0.01, target: 0.012, capture: 0.012 };
+  const heights = { last: 0.004, played: 0.004, hint: 0.007, check: 0.006, selected: 0.008, hover: 0.01, target: 0.012, capture: 0.012 };
 
   return {
     // marks: [{ square, style }]

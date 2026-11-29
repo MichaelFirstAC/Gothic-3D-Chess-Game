@@ -400,6 +400,46 @@ body.reviewing .review-controls { display: grid; grid-template-columns: repeat(4
 .play-colour label { display: flex; gap: 5px; align-items: center; }
 #play-start { width: 100%; margin-top: 12px; padding: 11px; border-color: var(--gold); color: var(--gold); letter-spacing: 0.1em; }
 
+#play-clock { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin: 12px 0 0; padding: 6px 8px 9px; border: 1px solid var(--line); }
+#play-clock legend { padding: 0 6px; color: var(--dim); }
+#play-clock label { display: flex; gap: 5px; align-items: center; }
+#play-show-record { width: 100%; margin-top: 7px; padding: 7px; }
+#play-record table { width: 100%; margin-top: 10px; border-collapse: collapse; }
+#play-record caption { color: var(--dim); padding-bottom: 6px; }
+#play-record th, #play-record td { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: center; }
+#play-record th:first-child { text-align: left; }
+#play-clear-record { padding: 7px 14px; }
+
+/* ---------------------------------------------------------------- clocks */
+
+#clocks { display: flex; gap: 6px; margin-top: 7px; }
+#clocks p { display: flex; gap: 7px; align-items: baseline; margin: 0; padding: 4px 9px; border: 1px solid var(--line); background: rgb(10 7 14 / 0.75); color: var(--dim); }
+#clocks[hidden] { display: none; }
+#clocks time { font: 700 17px 'Cinzel', serif; font-variant-numeric: tabular-nums; }
+#clocks p.running { border-color: var(--gold); color: var(--gold); }
+#clocks p.low time { color: #ff6b5c; }
+
+/* ---------------------------------------------------------------- puzzles */
+
+body.puzzling .play-only { display: none !important; }
+#puzzle {
+  position: fixed; z-index: 5; top: 12px; left: 14px; width: min(310px, calc(100vw - 28px)); max-height: calc(100dvh - 24px); overflow: auto;
+  display: flex; flex-direction: column; gap: 8px; padding: 14px; background: rgb(18 12 24 / 0.94); border: 1px solid rgb(201 165 92 / 0.35);
+}
+#puzzle[hidden] { display: none; }
+#puzzle p { margin: 0; }
+#puzzle header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+#puzzle h2 { margin: 0; font: 700 17px 'Cinzel', serif; color: var(--gold); letter-spacing: 0.08em; }
+#puzzle-count { color: var(--dim); font-size: 14px; }
+#puzzle select { padding: 6px; font: inherit; color: inherit; background: #17101c; border: 1px solid var(--line); }
+#puzzle-who { color: var(--dim); }
+#puzzle-title { font-weight: 600; font-size: 17px; }
+#puzzle-note:empty, #puzzle-message:empty { display: none; }
+#puzzle-message.good { color: #62f0b4; }
+#puzzle-message.bad { color: #ff8a7d; }
+#puzzle > div { display: flex; flex-wrap: wrap; gap: 6px; }
+#puzzle button { padding: 7px 11px; }
+
 /* ---------------------------------------------------------------- online */
 
 #online { width: min(400px, calc(100vw - 32px)); }
@@ -554,6 +594,12 @@ body.analysing #study {
   .hud-turn { top: 8px; left: 8px; }
   /* The room line wraps clear of the buttons across from it. */
   body.online #turn-detail { max-width: calc(100vw - 195px); }
+  /* Under the buttons across the top, and the clocks under the turn. */
+  #clocks { margin-top: 5px; }
+  #clocks time { font-size: 14px; }
+  /* The puzzle card lies along the foot, leaving the board above it. */
+  body.puzzling #stage { height: 56dvh; align-self: start; }
+  #puzzle { top: 56dvh; bottom: 0; left: 0; width: 100%; max-height: none; padding: 10px 12px; gap: 6px; }
   #turn-main { font-size: 13px; }
   .hud-top { top: 8px; right: 8px; gap: 4px; }
   #hud button { padding: 0 7px; font-size: 11px; }

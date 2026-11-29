@@ -1,6 +1,6 @@
 # Gothic Chess
 
-A 3D chess game with a gothic set in a gothic cathedral, built with Three.js. Play against the computer, or two players on one screen. Online play is built but not open yet. All models, textures and sounds are generated in code; there are no model, texture or audio files. **The Inquisition** reviews your games: Stockfish rates every move and the panel comments on each one in plain language. With a free Groq key, an AI model explains the key mistakes.
+A 3D chess game with a gothic set in a gothic cathedral, built with Three.js. Play against the computer, or two players on one screen, with or without clocks, and solve puzzles from famous games. Online play is built but not open yet. All models, textures and sounds are generated in code; there are no model, texture or audio files. **The Inquisition** reviews your games: Stockfish rates every move and the panel comments on each one in plain language. With a free Groq key, an AI model explains the key mistakes.
 
 ## Run
 
@@ -34,7 +34,7 @@ A variable already set in your system environment takes priority over `.env`. `.
 
 ## Menus
 
-The game opens on a starting page with **Play**, **Play online**, **Review**, **Analysis** and **Settings**. A game left half way adds **Resume game**. **Review** judges the last game played here or one you import.
+The game opens on a starting page with **Play**, **Play online**, **Puzzles**, **Review**, **Analysis** and **Settings**. A game left half way adds **Resume game**. **Review** judges the last game played here or one you import.
 
 The menu runs down one side. Beside it, thirty famous moments from chess history go by in a random order, thirty seconds each, with the camera drifting round the board. Each is set up just before its celebrated move, which is then played, in silence, and a caption names the game. All thirty are shown before any repeats. With reduced motion the camera stands still.
 
@@ -44,7 +44,7 @@ During a game the board has the whole window, with a few small buttons at its ed
 
 - **Top left:** whose turn it is and the pieces taken. When the game is over, **Inquisition** and **New game** appear here.
 - **Top right:** **Draw**, **Resign** and a gear for settings. Draw and Resign ask before doing anything, with **Cancel** already chosen. **Claim draw** appears only when a claim is possible.
-- **Bottom left:** **Flip**, **Take back** and **Moves**, which shows or hides the list of moves.
+- **Bottom left:** **Flip**, **Take back**, **Hint** (against the computer) and **Moves**, which shows or hides the list of moves.
 
 **Settings** holds sound and music, **Turn board after each move**, a reminder of the camera controls and the way back to the **Main menu**. A side panel appears only during a review.
 
@@ -62,7 +62,7 @@ Choose **Play online** on the starting page. One player picks a colour and choos
 - **Leave match**, in Settings, resigns a game still being played. Your game on one screen comes back as you left it.
 - There is no **Take back**, and **Analysis** and **Review** cannot be reached during a match. The **Inquisition** is available once it ends. Nothing can stop a player using an engine somewhere else.
 
-There are no clocks, accounts, chat or public list of rooms.
+Online matches have no clocks, and there are no accounts, chat or public list of rooms.
 
 ### Running it for two players
 
@@ -115,9 +115,42 @@ These are not Elo ratings, and the levels have not been measured against people.
 - It stops while you are on the main menu, in a review or in a dialog, and carries on when you return.
 - In the **Inquisition** afterwards, both sides are rated, and AI explanations (if set up) cover your side.
 
+### Hints
+
+Against the computer, on your turn, **Hint** marks the piece to move. Press **Show move** for where it should go, with an arrow and the move's name. The advice comes from the strongest level, whatever you are playing.
+
+### Your record
+
+In **Play → Play the computer → Your record** are your wins, losses and draws at each level. Games in which you used a hint or a take-back are counted under **With help**. A game counts once, with its first result: taking back moves after it ends does not change it. Only finished games in which you made a move count, so a game abandoned half way is not a loss. **Clear record** asks you to click twice.
+
+## Clocks
+
+Under **Clock** in the **Play** dialog, choose none, 5 minutes, 5 minutes plus 3 seconds a move, 10 minutes, or 10 minutes plus 5 seconds a move. It works for both kinds of game.
+
+- The clocks start once White has made the first move, so Black's runs first.
+- They run only while the board is in view: not while a piece is moving, a dialog is open (choosing a promotion piece does count), or you are on the main menu, in a review, analysis or puzzles, or another tab. This suits casual play; it also means a player can pause by opening Settings.
+- Time under 20 seconds shows tenths. A player whose time runs out loses, unless the opponent has no possible way to checkmate, which is a draw. A game lost on time cannot be taken back.
+- **Take back** returns the moves but not the time spent.
+
+## Saved games
+
+The game you are playing is saved in your browser after every move, with its kind, the computer's level, your colour and the clocks. After a reload or a closed tab, choose **Resume game**. A finished game is kept too, for **Review**. One game is kept for each browser: if two tabs are open, the one that changed last wins. Camera position and a review's results are not kept, and nothing is kept in a private window once it closes.
+
+## Puzzles
+
+**Puzzles** on the starting page gives you 29 positions from the famous games. Find the move that was played. Choose any puzzle from the list, or step with **Previous** and **Next**; solved ones are ticked, and your progress is saved.
+
+- **Hint** marks the piece to move; **Show move** shows where it goes. You still play it yourself.
+- Another move that Stockfish (depth 16) rates about as strong as the game's also solves the puzzle, and you may then look for the game's move. It must be worth within 90 centipawns and 3 points of winning chance of that move, or be better. If the game's move forces mate, yours must force mate at most one move slower.
+- A wrong move is taken back. The engine can misjudge a close case, especially in quiet positions.
+- One famous moment is left out: in the last game of the 2024 World Championship, the move shown on the starting page is the losing mistake. At depth 18 the other 29 moves were each the engine's choice or close to it.
+- The game's title and story are hidden until you solve it, as they give the move away.
+
+
 ## Controls
 
 - Click a piece, then a highlighted square. Green dots are moves, red rings are captures.
+- A tall piece that cannot move does not block your click: it goes to a piece behind it, along your line of sight, that can.
 - Drag to rotate, scroll to zoom, right-drag to pan. You can tilt low enough to look over the rim into the drop; panning stops a short way from the board, so the camera never goes under the rock or leaves the building.
 - Or use the keyboard: **A/D** rotate around the board, **W/S** tilt (up toward a top view, down toward eye level), **Q/E** zoom out and in. Hold a key to keep moving; the camera eases up to speed and glides to a stop when you let go. The keys follow their physical positions, so they work the same on AZERTY and other layouts. They are ignored on the starting page, while a dialog is open or while you are typing.
 - **Flip** swaps sides; **Turn board after each move**, in Settings, does it automatically.
@@ -218,7 +251,7 @@ Choose **Analysis** on the starting page to study any position. It never changes
 
 Positions that no game could reach (a missing or extra king, pawns on an end rank, the side not to move in check, too many pieces, or a triple check) cannot be analysed, and the panel says why. Changing a position starts a new set of moves from it. The analysis board does not apply draws by repetition or the fifty-move rule.
 
-From White's side at the starting camera angle, tall back-row pieces hide parts of the pawns behind them. Tilt with **W** to see and click them more easily.
+From White's side at the starting camera angle, tall back-row pieces hide parts of the pawns behind them. Clicking through a piece that cannot move reaches them; tilt with **W** to see them better.
 
 ## Importing games
 
@@ -256,8 +289,8 @@ Based on the FIDE Laws of Chess:
 Not covered:
 
 - Dead positions are detected from material only. Rare locked pawn walls where neither side can ever mate are not detected.
-- Tournament procedure: clocks, touch-move, illegal-move penalties and arbiter rules. **Take back** is a casual-play convenience.
-- Games and reviews are not saved when the page is reloaded.
+- Tournament procedure: tournament clock rules, touch-move, illegal-move penalties and arbiter rules. **Take back** is a casual-play convenience.
+- Reviews and the analysis board are not saved when the page is reloaded (see [Saved games](#saved-games) for what is).
 - PGN import covers standard chess, including games that start from a set position. Only the main line is read.
 
 ## Layout
@@ -289,6 +322,8 @@ Not covered:
 | `src/onlineMode.js`, `src/online/` | Online play: the lobby, the match on the board, keeping it in step with the server, and room codes |
 | `server/rooms.js`, `server/roomRoutes.js` | The rooms and their rules, and the HTTP and event-stream endpoint |
 | `server/serve.js` | The server for `npm start`: the built game and every endpoint |
+| `src/clock.js`, `src/savedGame.js`, `src/storage.js` | Chess clocks, the saved game, and keeping things in the browser |
+| `src/puzzleMode.js`, `src/puzzles/` | Puzzles: the screen, which moments are used, and judging a move |
 | `src/computer/`, `src/playDialog.js` | The computer opponent: its levels, asking Stockfish, when it moves, and the choices behind **Play** |
 | `src/showcase.js`, `src/famousMoments.js` | The famous moments behind the starting page |
 | `src/analysisMode.js`, `src/analysis/study.js`, `src/analysis/liveEngine.js`, `src/analysis/judge.js` | The analysis board, its positions and move tree, and the engine that follows it |

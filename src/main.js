@@ -1,12 +1,12 @@
 // Connects the rules engine to the 3D board, the menus and what is shown over it.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { Game, inCheck, colorOf, squareName, applyMove, legalMoves, uciToMove } from './engine.js';
+import { Game, inCheck, colorOf, squareName, applyMove, legalMoves, uciToMove, toSan } from './engine.js';
 import { createPieceFactory } from './pieces.js';
 import { createScene, createHighlights, createBestMoveArrow, squarePosition } from './scene.js';
 import { createBoardView } from './boardView.js';
 import { createShadowWatch } from './renderBudget.js';
-import { nearestPiece } from './pick.js';
+import { chooseSquare, piecesAlong } from './pick.js';
 import { createAudio, resultSound } from './audio.js';
 import { createReviewMode } from './reviewMode.js';
 import { createKeyTracker, createKeyMotion, clampTarget, isTyping } from './keyCamera.js';
@@ -22,6 +22,11 @@ import { createPlayer } from './computer/player.js';
 import { levelOf } from './computer/levels.js';
 import { createStockfishWorker } from './analysis/stockfishWorker.js';
 import { createPlayDialog } from './playDialog.js';
+import { createPuzzleMode } from './puzzleMode.js';
+import { createClock, formatTime } from './clock.js';
+import { RECORD_KEY, addGame, outcomeFor } from './computer/record.js';
+import { SAVE_KEY, packGame, unpackGame } from './savedGame.js';
+import { load, save } from './storage.js';
 
 const NAMES = { w: 'White', b: 'Black' };
 const GLYPHS = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
@@ -40,6 +45,10 @@ let game = new Game();
 let selected = -1;
 let hovered = -1;
 let busy = false; // true while a piece is moving or a promotion is being chosen
+let gameClock = null; // the clocks of the game on this screen, if it has any
+let promoting = false; // true while a person chooses what a pawn becomes
+// What has happened in this game that the record needs to know.
+let notes = { helped: false, recorded: false };
 
 // ---------------------------------------------------------------- pieces
 
@@ -214,8 +223,9 @@ function resultText({ winner, reason }) {
 }
 
 function renderMarks() {
-  // On the starting page, and on the analysis board, the game is not shown.
-  if ((onMenu() && showcase?.running) || analysis.active) return;
+  // On the starting page, the analysis board and in puzzles, the game is not
+  // shown.
+  if ((onMenu() && showcase?.running) || analysis.active || puzzles.active) return;
   const marks = [];
   const last = game.history.at(-1);
   if (last) marks.push({ square: last.move.from, style: 'last' }, { square: last.move.to, style: 'last' });
@@ -231,6 +241,10 @@ function renderMarks() {
       marks.push({ square: move.to, style: move.captured ? 'capture' : 'target' });
     }
   }
+  const advice = hintNow();
+  if (advice?.stage) marks.push({ square: advice.move.from, style: 'hint' });
+  if (advice?.stage > 1) marks.push({ square: advice.move.to, style: 'hint' });
+  showHintArrow(advice?.stage > 1 ? advice.move : null);
   if (hovered >= 0) marks.push({ square: hovered, style: 'hover' });
   highlights.show(marks);
 }
@@ -313,14 +327,20 @@ function renderHud() {
   $('after-game').hidden = !over;
   $('undo').hidden = !game.history.length;
   for (const id of ['undo', 'claim', 'offer', 'resign', 'new-game', 'review']) $(id).disabled = busy;
+  // A game lost on time stays lost: there is no time to take a move back into.
+  if (gameClock?.flagged()) $('undo').hidden = true;
   $('review').hidden = false;
   dressComputer(check);
+  dressHint();
   online.dress();
+  showClocks();
 }
 
 function render() {
   renderHud();
   renderMarks();
+  noteResult();
+  saveGame();
   // Whatever just changed, it may now be the computer's move.
   computer.poke();
 }
@@ -394,6 +414,7 @@ async function importGame() {
   if (!record || busy || review.active) return;
   reviewFromMenu = onMenu();
   showBoard();
+  showHintArrow(null);
   selected = hovered = -1;
   canvas.classList.remove('pointing');
   sideBeforeImport = viewSide;
@@ -405,6 +426,7 @@ function reviewCurrentGame() {
   if (busy || review.active) return;
   reviewFromMenu = onMenu();
   showBoard();
+  showHintArrow(null);
   selected = hovered = -1;
   canvas.classList.remove('pointing');
   review.open({
@@ -454,10 +476,215 @@ function openAnalysis() {
   // A move still being made in the game is let finish first.
   if (busy || review.active) return;
   showBoard();
+  showHintArrow(null);
   selected = hovered = -1;
   canvas.classList.remove('pointing');
   analysis.open();
 }
+
+// ---------------------------------------------------------------- puzzles
+
+let sideBeforePuzzles = 'w';
+
+const puzzles = createPuzzleMode({
+  sync: (state, history) => boardView.sync(state, history),
+  async animate(move, history) {
+    const version = boardView.version;
+    await boardView.animateMove(move, history);
+    if (version !== boardView.version) return;
+    const after = applyMove(history.at(-1).state, move);
+    if (inCheck(after)) audio.play(legalMoves(after).length ? 'check' : 'checkmate');
+  },
+  unanimate: (entry, history) => boardView.animateUndo(entry, history),
+  mark: (marks) => highlights.show(marks),
+  arrow: (move) => bestArrow.show(move),
+  promotion: askPromotion,
+  sound: (name) => audio.play(name),
+  face: (side) => { turnCamera(side); },
+  // Back to the starting page, with the game left as it was.
+  exit() {
+    viewSide = sideBeforePuzzles;
+    $('eval-bar').classList.toggle('flipped', viewSide === 'b');
+    syncPieces();
+    render();
+    cameraMoved = false;
+    showMenu();
+  },
+});
+
+function openPuzzles() {
+  if (busy || review.active) return;
+  sideBeforePuzzles = viewSide;
+  showBoard();
+  showHintArrow(null);
+  selected = hovered = -1;
+  canvas.classList.remove('pointing');
+  puzzles.open();
+}
+
+// ---------------------------------------------------------------- keeping games
+
+// The game on this screen is kept after every change, so that a reload or a
+// closed tab loses nothing. An online match is the server's to keep.
+function saveGame() {
+  if (online.active || localGame) return;
+  save(SAVE_KEY, packGame(game, {
+    ...notes,
+    computer: computer.setup,
+    clock: gameClock && { id: gameClock.id, left: gameClock.left },
+  }));
+}
+
+function takeUpSavedGame() {
+  const found = unpackGame(load(SAVE_KEY));
+  if (!found) return;
+  const { saved } = found;
+  game = found.game;
+  notes = { helped: Boolean(saved.helped), recorded: Boolean(saved.recorded) };
+  if (saved.computer) computer.sit(saved.computer);
+  gameClock = saved.clock ? createClock(saved.clock.id, saved.clock.left) : null;
+  viewSide = computer.setup?.human ?? 'w';
+  $('eval-bar').classList.toggle('flipped', viewSide === 'b');
+}
+
+// Counts a finished game against the computer, once.
+function noteResult() {
+  const versus = computerGame();
+  if (!versus || !game.result || notes.recorded) return;
+  // A game given up before making a move does not count.
+  if (!game.history.some((entry) => entry.state.turn === versus.human)) return;
+  notes.recorded = true;
+  save(RECORD_KEY, addGame(load(RECORD_KEY), {
+    level: versus.level, outcome: outcomeFor(game.result, versus.human), helped: notes.helped,
+  }));
+}
+
+// ---------------------------------------------------------------- clocks
+
+// Whose clock should be running. They start once White has moved, and run only
+// while the board is in view and nothing is moving on it. Choosing what a pawn
+// becomes is part of the move.
+function clockSide() {
+  if (!gameClock || online.active || game.result || !game.history.length) return null;
+  if (loading || document.hidden || onMenu() || review.active || analysis.active || puzzles.active) return null;
+  if (promoting) return game.state.turn;
+  return busy || inDialog() ? null : game.state.turn;
+}
+
+function showClocks() {
+  $('clocks').hidden = !gameClock || online.active;
+  if (!gameClock) return;
+  const left = gameClock.left;
+  for (const colour of ['w', 'b']) {
+    const box = $(`clock-${colour}`);
+    box.querySelector('time').textContent = formatTime(left[colour]);
+    box.classList.toggle('running', gameClock.running === colour);
+    box.classList.toggle('low', left[colour] < 20000);
+  }
+}
+
+let savedSecond = 0;
+function tickClock() {
+  if (!gameClock || online.active) return;
+  gameClock.tick(performance.now(), clockSide());
+  const out = gameClock.flagged();
+  if (out && !game.result) timeUp(out);
+  showClocks();
+  // A running clock is kept as it goes.
+  const second = Math.floor(performance.now() / 1000);
+  if (gameClock.running && second !== savedSecond) {
+    savedSecond = second;
+    saveGame();
+  }
+}
+setInterval(tickClock, 100);
+for (const [target, type] of [[document, 'visibilitychange'], [window, 'pagehide']]) {
+  target.addEventListener(type, () => {
+    tickClock();
+    saveGame();
+  });
+}
+
+function timeUp(colour) {
+  game.timeout(colour);
+  computer.cancel();
+  selected = hovered = -1;
+  const finish = () => {
+    if (onMenu() || review.active || analysis.active || puzzles.active) return;
+    soundVerdict();
+    render();
+    announceResult();
+  };
+  // A promotion still being chosen is called off first.
+  if (promoting) {
+    dialog.addEventListener('close', () => setTimeout(finish), { once: true });
+    dialog.close();
+  } else finish();
+}
+
+// ---------------------------------------------------------------- hints
+
+const adviser = createPlayer(createStockfishWorker);
+// { game, ply, stage, move }: 0 being looked for, 1 shows the piece to move,
+// 2 the whole move.
+let hint = null;
+let hintArrow = false;
+
+// The hint, while it is still about the position on the board.
+const hintNow = () => (hint && hint.game === game && hint.ply === game.history.length && !game.result ? hint : null);
+
+// The arrow is shared with the review, so only a hint's own is cleared.
+function showHintArrow(move) {
+  if (move) bestArrow.show(move);
+  else if (hintArrow) bestArrow.show(null);
+  hintArrow = Boolean(move);
+}
+
+function dropHint() {
+  hint = null;
+  adviser.cancel();
+  showHintArrow(null);
+}
+
+function dressHint() {
+  const advice = hintNow();
+  const button = $('hint');
+  button.hidden = !computerGame() || Boolean(game.result) || !yourTurn() || advice?.stage === 2;
+  button.textContent = !advice ? 'Hint' : advice.stage ? 'Show move' : 'Looking…';
+  button.disabled = busy || advice?.stage === 0;
+  if (computerGame() && advice?.stage === 2) {
+    $('turn-detail').textContent = `Hint: ${toSan(game.state, advice.move, game.moves)}`;
+  }
+}
+
+$('hint').addEventListener('click', async () => {
+  if (busy || !computerGame() || !yourTurn() || game.result) return;
+  const advice = hintNow();
+  if (advice) {
+    if (advice.stage === 1) {
+      advice.stage = 2;
+      render();
+    }
+    return;
+  }
+  const own = hint = { game, ply: game.history.length, stage: 0, move: null };
+  renderHud();
+  try {
+    // The adviser is the strongest level, whatever is being played.
+    const found = await adviser.think(own.game, 'master');
+    if (hint !== own || !found || hintNow() !== own) return;
+    own.move = uciToMove(game.state, found.uci, game.moves);
+    own.stage = 1;
+    notes.helped = true;
+  } catch (error) {
+    if (hint !== own) return;
+    hint = null;
+    adviser.dispose();
+    ask('No hint', error.message, [{ label: 'OK', value: false }]);
+  }
+  // The board may be showing something else by now.
+  if (!onMenu() && !review.active && !analysis.active && !puzzles.active) render();
+});
 
 // ---------------------------------------------------------------- the computer
 
@@ -472,7 +699,8 @@ let offered = null;
 const computer = createOpponent(createPlayer(createStockfishWorker), {
   game: () => game,
   // Not while the board is being looked at some other way, or a question waits.
-  free: () => !loading && !busy && !onMenu() && !inDialog() && !review.active && !analysis.active && !online.active,
+  free: () => !loading && !busy && !onMenu() && !inDialog() && !review.active && !analysis.active && !puzzles.active
+    && !online.active,
   move(uci) {
     const found = uciToMove(game.state, uci, game.moves);
     if (found) makeMove(found.from, found.to, { promotion: found.promotion, byComputer: true });
@@ -530,6 +758,7 @@ const online = createOnlineMode({
   begin(next, color) {
     // Whatever else had the board gives it up.
     if (analysis.active) analysis.close();
+    if (puzzles.active) puzzles.close();
     if (review.active) review.close();
     if (settings.open) settings.close();
     localGame = game;
@@ -594,11 +823,16 @@ async function makeMove(from, to, { promotion: decided = null, byComputer = fals
   const options = game.movesFrom(from).filter((m) => m.to === to);
   if (!options.length || (online.active && !online.canMove()) || (!byComputer && !yourTurn())) return;
   const current = game;
+  // The time is settled up first: the flag may have fallen just now.
+  tickClock();
+  if (game.result) return;
   busy = true;
   renderHud();
   let promotion = decided;
   if (options[0].promotion && !promotion) {
+    promoting = true;
     promotion = await askPromotion(game.state.turn, squareName(to));
+    promoting = false;
     if (!promotion) {
       busy = false;
       selected = -1;
@@ -606,8 +840,9 @@ async function makeMove(from, to, { promotion: decided = null, byComputer = fals
       return;
     }
   }
-  // The match may have ended, or been left, while a piece was being chosen.
-  if (game !== current || (online.active && !online.canMove())) {
+  // The game may have ended, or been left, while a piece was being chosen.
+  tickClock();
+  if (game !== current || game.result || (online.active && !online.canMove())) {
     busy = false;
     selected = -1;
     render();
@@ -619,6 +854,9 @@ async function makeMove(from, to, { promotion: decided = null, byComputer = fals
   hovered = -1;
   const away = online.active;
   if (away) online.moved(entry);
+  else gameClock?.moved(entry.state.turn);
+  // Nobody's clock runs while the piece is moving.
+  tickClock();
   render();
   const { settled } = await boardView.animateMove(move, game.history);
   // Online, the board keeps facing its player, and the server says when the
@@ -646,15 +884,19 @@ async function announceAfter(settled) {
 }
 
 // A new game of the same kind as the last, unless `kind` says otherwise:
-// null for two players, or the computer's { level, choice }.
-function newGame(kind = computer.setup) {
+// null for two players, or the computer's { level, choice }. Likewise the clock.
+function newGame(kind = computer.setup, clock = gameClock?.id ?? 'none') {
   const wasComputer = Boolean(computer.setup);
   computer.leave();
+  dropHint();
   game = new Game();
+  gameClock = createClock(clock);
+  notes = { helped: false, recorded: false };
   selected = -1;
   offered = null;
-  // Against the computer the board faces you from the start.
-  const human = kind && computer.sit(kind);
+  // Against the computer the board faces you from the start. A random colour is
+  // drawn afresh each time.
+  const human = kind && computer.sit({ choice: kind.choice, level: kind.level });
   syncPieces();
   render();
   if (human) turnCamera(human);
@@ -676,7 +918,7 @@ function pickSquare(event) {
   ), camera);
 
   // Against simple stand-ins for the pieces: this runs as the mouse moves.
-  const onPiece = nearestPiece(raycaster.ray, boardView.pieces.children)?.userData.square ?? -1;
+  const along = piecesAlong(raycaster.ray, boardView.pieces.children).map((piece) => piece.userData.square);
 
   let onBoard = -1;
   const point = raycaster.ray.intersectPlane(boardPlane, new THREE.Vector3());
@@ -686,14 +928,15 @@ function pickSquare(event) {
     if (file >= 0 && file < 8 && rank >= 0 && rank < 8) onBoard = rank * 8 + file;
   }
 
-  const reach = analysis.active ? analysis.targets()
-    : selected >= 0 ? game.movesFrom(selected).map((m) => m.to) : [];
-  if (reach.length) {
-    const targets = new Set(reach);
-    if (targets.has(onPiece)) return onPiece;
-    if (targets.has(onBoard)) return onBoard;
-  }
-  return onPiece >= 0 ? onPiece : onBoard;
+  // A piece with nothing to do is looked past, so that a tall one does not hide
+  // the pawn behind it.
+  const mode = (puzzles.active && puzzles) || (analysis.active && analysis);
+  return chooseSquare({
+    along,
+    board: onBoard,
+    targets: mode ? mode.targets() : selected >= 0 ? game.movesFrom(selected).map((m) => m.to) : [],
+    usable: mode ? mode.movable : (square) => isOwnPiece(square) && game.movesFrom(square).length > 0,
+  });
 }
 
 const isOwnPiece = (square) => {
@@ -732,6 +975,7 @@ canvas.addEventListener('pointerup', (event) => {
     if (press.button === 2) {
       if (analysis.active) analysis.erase(pickSquare(event));
     } else if (analysis.active) analysis.click(pickSquare(event));
+    else if (puzzles.active) puzzles.click(pickSquare(event));
     else handleSquare(pickSquare(event));
   }
   press = null;
@@ -752,11 +996,12 @@ function markPointed() {
     canvas.classList.remove('pointing');
     return;
   }
-  if (analysis.active) {
+  const mode = (puzzles.active && puzzles) || (analysis.active && analysis);
+  if (mode) {
     const over = at.buttons ? -1 : pickSquare(at);
-    const useful = analysis.useful(over);
+    const useful = mode.useful(over);
     canvas.classList.toggle('pointing', useful);
-    analysis.hover(useful ? over : -1);
+    mode.hover(useful ? over : -1);
     return;
   }
   const square = busy || at.buttons ? -1 : pickSquare(at);
@@ -771,7 +1016,9 @@ function markPointed() {
 }
 window.addEventListener('keydown', (event) => {
   if (inDialog() || review.active) return;
-  if (analysis.active) {
+  if (puzzles.active) {
+    if (event.key === 'Escape') puzzles.deselect();
+  } else if (analysis.active) {
     if (event.altKey || event.ctrlKey || event.metaKey || isTyping(event.target)) return;
     // Arrow keys belong to a focused radio button or slider.
     if (event.target.type === 'radio' || event.target.type === 'range') return;
@@ -788,6 +1035,8 @@ $('undo').addEventListener('click', async () => {
   const versus = computerGame();
   let steps = versus ? stepsToUndo(game, versus.human) : 1;
   computer.cancel();
+  dropHint();
+  if (versus) notes.helped = true;
   offered = null;
   selected = hovered = -1;
   busy = true;
@@ -823,7 +1072,10 @@ $('claim').addEventListener('click', async () => {
       { label: 'Cancel', value: false },
     ]);
     if (!chosen) return;
-    const { move } = game.play(chosen.move.from, chosen.move.to, chosen.move.promotion);
+    const entry = game.play(chosen.move.from, chosen.move.to, chosen.move.promotion);
+    if (!entry) return;
+    gameClock?.moved(entry.state.turn);
+    const { move } = entry;
     if (!game.result) game.claimDraw(chosen.reason);
     selected = -1;
     busy = true;
@@ -896,6 +1148,7 @@ $('flip').addEventListener('click', flipBoard);
 $('review-flip').addEventListener('click', flipBoard);
 $('study-flip').addEventListener('click', flipBoard);
 $('menu-study').addEventListener('click', openAnalysis);
+$('menu-puzzles').addEventListener('click', openPuzzles);
 // Shut for now, and chained to show it.
 $('menu-online').classList.toggle('chained', !ONLINE_OPEN);
 if (!ONLINE_OPEN) $('menu-online').setAttribute('aria-label', 'Play online (not available yet)');
@@ -916,18 +1169,24 @@ $('show-moves').addEventListener('click', () => {
 
 const unfinished = () => game.history.length > 0 && !game.result;
 
+// A game left half way can be taken up again.
+function offerResume() {
+  $('menu-resume').hidden = !unfinished();
+  $('menu-play').textContent = unfinished() ? 'New game' : 'Play';
+  $('menu-play').classList.toggle('primary', !unfinished());
+}
+
 function showMenu() {
   selected = hovered = -1;
   canvas.classList.remove('pointing');
   render();
   keepView();
-  // A game left half way can be taken up again.
-  $('menu-resume').hidden = !unfinished();
-  $('menu-play').textContent = unfinished() ? 'New game' : 'Play';
-  $('menu-play').classList.toggle('primary', !unfinished());
+  offerResume();
   document.body.dataset.screen = 'menu';
-  // No thinking while nobody is at the board.
+  // No thinking, and no time running, while nobody is at the board.
   computer.cancel();
+  tickClock();
+  showHintArrow(null);
   cameraKeys.clear();
   (unfinished() ? $('menu-resume') : $('menu-play')).focus();
 }
@@ -962,13 +1221,13 @@ function endShowcase() {
 }
 
 $('menu-resume').addEventListener('click', showBoard);
-const playDialog = createPlayDialog(async (kind) => {
+const playDialog = createPlayDialog(async ({ computer: kind, clock }) => {
   if (unfinished()
       && !(await confirmAction('New game', 'Abandon the game in progress?', 'Abandon'))) return;
   // A move still being made is left to finish before the board is cleared.
   if (busy) return;
   showBoard();
-  newGame(kind);
+  newGame(kind, clock);
 });
 $('menu-play').addEventListener('click', () => playDialog.open());
 $('menu-review').addEventListener('click', async () => {
@@ -1001,7 +1260,8 @@ $('to-menu').addEventListener('click', () => {
   } else if (review.active) {
     reviewFromMenu = true;
     review.close();
-  } else if (analysis.active) analysis.close();
+  } else if (puzzles.active) puzzles.close();
+  else if (analysis.active) analysis.close();
   else showMenu();
 });
 
@@ -1103,9 +1363,11 @@ function drawFrame(now) {
   renderer.render(scene, camera);
 }
 
+takeUpSavedGame();
 resize();
 syncPieces();
 render();
+offerResume();
 
 // Gets the capture effects ready, and with them every shader and mesh, so that
 // nothing is left to stall on once the loading screen has gone.
@@ -1113,7 +1375,7 @@ async function warmUp() {
   showProgress('Raising the vaults…', 0.45);
   await nextPaint();
   // The markers and the arrow are only made when first shown.
-  highlights.show(['selected', 'last', 'hover', 'target', 'capture', 'check', 'played']
+  highlights.show(['selected', 'last', 'hover', 'target', 'capture', 'check', 'played', 'hint']
     .map((style, square) => ({ square, style })));
   bestArrow.show({ from: 1, to: 18 });
   try {
@@ -1157,6 +1419,8 @@ if (import.meta.env.DEV) {
     analysis,
     online,
     computer,
+    puzzles,
+    get clock() { return gameClock; },
     // True when the pieces on screen match `state` (and the graveyard matches
     // `history`) exactly, with no strays.
     boardMatches: (state, history) => boardView.matches(state, history),

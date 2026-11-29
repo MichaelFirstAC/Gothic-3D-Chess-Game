@@ -97,6 +97,10 @@
           <p id="turn-main"></p>
           <p id="turn-detail"></p>
         </div>
+        <div id="clocks" hidden>
+          <p id="clock-w"><span>White</span> <time></time></p>
+          <p id="clock-b"><span>Black</span> <time></time></p>
+        </div>
         <div class="taken">
           <output id="taken-w" aria-label="White has taken"></output>
           <output id="taken-b" aria-label="Black has taken"></output>
@@ -129,6 +133,7 @@
         <div>
           <button id="flip" title="Flip the board">&#8645; Flip</button>
           <button id="undo" title="Take back the last move">&#8630; Take back</button>
+          <button id="hint" title="Ask which move the engine would make" hidden>Hint</button>
           <button id="show-moves" aria-controls="history" aria-expanded="false" title="Show the moves so far">&#9776;&#xFE0E; Moves</button>
         </div>
       </div>
@@ -142,6 +147,7 @@
       <button id="menu-resume" class="primary" hidden>Resume game</button>
       <button id="menu-play" class="primary">Play</button>
       <button id="menu-online">Play online</button>
+      <button id="menu-puzzles">Puzzles</button>
       <button id="menu-review">Review</button>
       <button id="menu-study">Analysis</button>
       <button id="menu-settings">Settings</button>
@@ -194,6 +200,28 @@
     </section>
 
   </aside>
+
+  <!-- Used only while solving puzzles. -->
+  <section id="puzzle" aria-labelledby="puzzle-heading" hidden>
+    <header>
+      <h2 id="puzzle-heading">Puzzles</h2>
+      <p id="puzzle-count"></p>
+    </header>
+    <select id="puzzle-pick" aria-label="Choose a puzzle"></select>
+    <p id="puzzle-who"></p>
+    <p id="puzzle-title" aria-live="polite"></p>
+    <p id="puzzle-note"></p>
+    <p id="puzzle-message" role="status"></p>
+    <div>
+      <button type="button" id="puzzle-hint">Hint</button>
+      <button type="button" id="puzzle-again">Try again</button>
+    </div>
+    <div>
+      <button type="button" id="puzzle-previous" aria-label="Previous puzzle">&#9664;&#xFE0E; Previous</button>
+      <button type="button" id="puzzle-next" aria-label="Next puzzle">Next &#9654;&#xFE0E;</button>
+      <button type="button" id="puzzle-exit">Exit</button>
+    </div>
+  </section>
 
   <!-- Used only on the analysis board. -->
   <aside id="study" inert aria-label="Analysis board">
@@ -276,7 +304,20 @@
         <label><input type="radio" name="play-colour" value="random"> Random</label>
       </div>
       <button type="button" id="play-start">Start game</button>
+      <button type="button" id="play-show-record">Your record</button>
     </div>
+    <div id="play-record" hidden>
+      <table>
+        <caption>Won &ndash; lost &ndash; drawn</caption>
+        <thead><tr><th scope="col">Level</th><th scope="col">On your own</th><th scope="col">With help</th></tr></thead>
+        <tbody id="play-record-rows"></tbody>
+      </table>
+      <p class="hint">Help means a hint or a take-back. Only finished games count.</p>
+      <button type="button" id="play-clear-record">Clear record</button>
+    </div>
+    <fieldset id="play-clock">
+      <legend>Clock</legend>
+    </fieldset>
     <div class="settings-actions">
       <button type="button" id="play-back" hidden>Back</button>
       <button type="button" id="play-cancel">Cancel</button>

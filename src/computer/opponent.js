@@ -56,12 +56,14 @@ export function createOpponent(player, view, { delayMs = THINK_MS, random = Math
   }
 
   return {
-    // choice: 'w', 'b' or 'random', for the colour the person plays.
-    sit({ choice = 'random', level }) {
+    // choice: 'w', 'b' or 'random', for the colour the person plays. `taken` is
+    // the colour already settled on, when a saved game is taken up again.
+    sit({ choice = 'random', level, human: taken = null }) {
       cancel();
       problem = '';
       judged = null;
-      const human = COLOURS.includes(choice) ? choice : COLOURS[random() < 0.5 ? 0 : 1];
+      const wanted = taken ?? choice;
+      const human = COLOURS.includes(wanted) ? wanted : COLOURS[random() < 0.5 ? 0 : 1];
       setup = { choice, human, level };
       return human;
     },
