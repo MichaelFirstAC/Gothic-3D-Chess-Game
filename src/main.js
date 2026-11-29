@@ -585,10 +585,11 @@ function showClocks() {
 
 let savedSecond = 0;
 function tickClock() {
-  if (!gameClock || online.active) return;
+  if (!gameClock) return;
+  // During an online match this stops the clock of the game left waiting.
   gameClock.tick(performance.now(), clockSide());
   const out = gameClock.flagged();
-  if (out && !game.result) timeUp(out);
+  if (out && !online.active && !game.result) timeUp(out);
   showClocks();
   // A running clock is kept as it goes.
   const second = Math.floor(performance.now() / 1000);
@@ -761,6 +762,7 @@ const online = createOnlineMode({
     if (puzzles.active) puzzles.close();
     if (review.active) review.close();
     if (settings.open) settings.close();
+    dropHint();
     localGame = game;
     game = next;
     showBoard();
@@ -806,7 +808,9 @@ const online = createOnlineMode({
     syncPieces();
     render();
     cameraMoved = false;
-    viewSide = 'w';
+    // Facing as the game that was waiting does.
+    viewSide = computer.setup?.human ?? 'w';
+    $('eval-bar').classList.toggle('flipped', viewSide === 'b');
     showMenu();
   },
 });
@@ -1149,7 +1153,7 @@ $('review-flip').addEventListener('click', flipBoard);
 $('study-flip').addEventListener('click', flipBoard);
 $('menu-study').addEventListener('click', openAnalysis);
 $('menu-puzzles').addEventListener('click', openPuzzles);
-// Shut for now, and chained to show it.
+// Chained when shut, to show it.
 $('menu-online').classList.toggle('chained', !ONLINE_OPEN);
 if (!ONLINE_OPEN) $('menu-online').setAttribute('aria-label', 'Play online (not available yet)');
 $('menu-online').addEventListener('click', () => {

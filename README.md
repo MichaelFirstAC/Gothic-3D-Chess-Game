@@ -1,6 +1,6 @@
 # Gothic Chess
 
-A 3D chess game with a gothic set in a gothic cathedral, built with Three.js. Play against the computer, or two players on one screen, with or without clocks, and solve puzzles from famous games. Online play is built but not open yet. All models, textures and sounds are generated in code; there are no model, texture or audio files. **The Inquisition** reviews your games: Stockfish rates every move and the panel comments on each one in plain language. With a free Groq key, an AI model explains the key mistakes.
+A 3D chess game with a gothic set in a gothic cathedral, built with Three.js. Play against the computer, two players on one screen, or a friend online through a room code. There are optional clocks and puzzles from famous games. All models, textures and sounds are generated in code; there are no model, texture or audio files. **The Inquisition** reviews your games: Stockfish rates every move and the panel comments on each one in plain language. With a free Groq key, an AI model explains the key mistakes.
 
 ## Run
 
@@ -48,9 +48,9 @@ During a game the board has the whole window, with a few small buttons at its ed
 
 **Settings** holds sound and music, **Turn board after each move**, a reminder of the camera controls and the way back to the **Main menu**. A side panel appears only during a review.
 
-## Play online (not open yet)
+## Play online
 
-The **Play online** button is chained and says that it is not available yet. The feature is complete in the code but needs a server that stays running, and none is hosted. To open it, set `ONLINE_OPEN` to `true` in `src/online/open.js`. What follows describes it when open.
+It needs a server that stays running (see [Running it for two players](#running-it-for-two-players)). Where there is none, set `ONLINE_OPEN` to `false` in `src/online/open.js` to chain the button.
 
 Choose **Play online** on the starting page. One player picks a colour and chooses **Create room**, then sends the six-character code (or the invite link) to a friend, who types it in and chooses **Join**. The game starts as soon as they do.
 
@@ -82,6 +82,8 @@ npm start
 It prints a `localhost` address and your network address (such as `http://192.168.1.20:3000`). Both players should open the network one, so that the invite link works. Windows may ask whether to let Node.js through the firewall; allow it on private networks only. Set `PORT` to use another port. On a plain `http` network address, browsers block copying, so the game shows the text for you to select.
 
 - **Over the internet:** `server/serve.js` has to run on a host that keeps one Node.js process running (build with `npm run build`, start with `npm start`), behind HTTPS. Rooms are kept in that process's memory: restarting it ends every game, and running several copies would split players between them. A static host or the Vercel setup below cannot hold rooms; there, **Play online** says it is not available.
+
+**On Render:** create a **Web Service** from the repository with build command `npm install --include=dev && npm run build` and start command `npm start`. On the free plan the service sleeps after 15 minutes without incoming traffic and takes about a minute to wake; sleeping, restarting or redeploying erases all rooms (see [Render’s free plan](https://render.com/docs/free)). Leave `GROQ_API_KEY` unset unless you accept that visitors can use your allowance.
 
 A room that nobody is connected to is removed after 30 minutes, and the server holds at most 500. Each address may create 12 rooms per 10 minutes and make 30 attempts to join per 5 minutes. `npm start` also serves `/api/explain` and `/api/chesscom`, so the warning under [Deploying to Vercel](#deploying-to-vercel) about your Groq allowance applies to anyone who can reach it.
 
@@ -265,7 +267,7 @@ Game data comes from [Chess.com's Published-Data API](https://www.chess.com/news
 2. In the project's **Settings → Environment Variables**, add `CHESSCOM_CONTACT`, plus `GROQ_API_KEY` if you want AI explanations (and `GROQ_MODEL` to change the model).
 3. Deploy. The files in `api/` become the `/api/explain` and `/api/chesscom` functions. Redeploy after changing a variable.
 
-Online play does not work on Vercel as set up here (see [Play online](#play-online-not-open-yet)). Playing the computer works there, as it runs in the browser. On a static host without these functions, the game, the engine review and the commentary written without AI still work. Import and AI explanations report that they are unavailable.
+Online play does not work on Vercel as set up here (see [Play online](#play-online)). Playing the computer works there, as it runs in the browser. On a static host without these functions, the game, the engine review and the commentary written without AI still work. Import and AI explanations report that they are unavailable.
 
 **Before sharing a public link:** anyone who can reach your deployment can use these endpoints, and AI requests use your Groq allowance (or your bill, on a paid plan). `/api/explain` accepts only well-formed chess data (six moves at most), refuses calls from pages on other sites, and limits each address to 10 requests per 10 minutes. Neither check stops a determined script, and the limit is counted separately by each server instance. Stay on the free plan or set a spend limit, or turn on Vercel's deployment protection or firewall rate limiting.
 
