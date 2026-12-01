@@ -5,6 +5,7 @@ import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createClock } from '../src/clock.js';
 import { Game, moveToUci, uciToMove } from '../src/engine.js';
 import { CODE_ALPHABET, CODE_LENGTH, cleanCode } from '../src/online/code.js';
+import { checkName } from '../src/online/names.js';
 import { HttpError } from './http.js';
 
 const MINUTE = 60 * 1000;
@@ -27,7 +28,13 @@ function sameToken(a, b) {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-const newSeat = (token, now) => ({ token, streams: new Set(), awaySince: now, left: false });
+const newSeat = (token, now, name) => ({ token, name, streams: new Set(), awaySince: now, left: false });
+
+function allowedName(raw) {
+  const { name, error } = checkName(raw);
+  if (error) throw refuse(400, 'bad_name', error);
+  return name;
+}
 
 export function createRoomHub({
   now = Date.now, makeCode = randomCode, makeToken = randomUUID, maxRooms = MAX_ROOMS, coin = () => randomInt(2),
@@ -108,6 +115,8 @@ export function createRoomHub({
       claimIn: presence === 'away' && status(room) === 'playing'
         ? Math.max(0, ABANDON_MS - (now() - opponent.awaySince)) : null,
       players: { w: presenceOf(room.seats.w), b: presenceOf(room.seats.b) },
+      // Nicknames, empty where none was given.
+      names: { w: room.seats.w?.name ?? '', b: room.seats.b?.name ?? '' },
       watchers: room.watchers.size,
       clock: room.clock && { id: room.clock.id, left: room.clock.left, running: room.clock.running },
     };
@@ -212,14 +221,15 @@ export function createRoomHub({
   return {
     // `colour` is the creator's: 'w', 'b' or 'random'. `clock` names the clocks,
     // and a listed room is shown to everyone in the lobby.
-    create(colour = 'random', { clock = 'none', listed = false } = {}) {
+    create(colour = 'random', { clock = 'none', listed = false, name } = {}) {
+      const nickname = allowedName(name);
       sweep();
       if (rooms.size >= maxRooms) throw refuse(503, 'full', 'The server has no space for another room just now.');
       const color = colour === 'w' || colour === 'b' ? colour : ['w', 'b'][coin()];
       let code = makeCode();
       while (rooms.has(code)) code = makeCode();
       const token = makeToken();
-      const seats = { w: null, b: null, [color]: newSeat(token, now()) };
+      const seats = { w: null, b: null, [color]: newSeat(token, now(), nickname) };
       rooms.set(code, {
         code, seats, game: new Game(), round: 1, drawOffer: null, offered: {}, rematch: new Set(),
         clock: createClock(clock), listed: listed === true, watchers: new Set(), made: now(),
@@ -227,13 +237,14 @@ export function createRoomHub({
       return { code, token, color };
     },
 
-    join(code) {
+    join(code, { name } = {}) {
+      const nickname = allowedName(name);
       sweep();
       const room = find(code);
       const color = ['w', 'b'].find((c) => !room.seats[c]);
       if (!color) throw refuse(409, 'room_full', 'That room already has two players.');
       const token = makeToken();
-      room.seats[color] = newSeat(token, now());
+      room.seats[color] = newSeat(token, now(), nickname);
       tell(room);
       return { code: room.code, token, color };
     },
@@ -278,6 +289,7 @@ export function createRoomHub({
           status: status(room),
           // The colour still to be taken, if any.
           open: ['w', 'b'].find((c) => !room.seats[c]) ?? null,
+          names: { w: room.seats.w?.name ?? '', b: room.seats.b?.name ?? '' },
           clock: room.clock?.id ?? 'none',
           move: room.game.state.fullmove,
           watchers: room.watchers.size,

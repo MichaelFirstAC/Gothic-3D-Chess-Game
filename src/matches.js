@@ -10,12 +10,14 @@ const NAMES = { w: 'White', b: 'Black' };
 
 // kind: 'two' (one screen), 'computer' or 'online'. `side` is the colour of the
 // person at this screen, where there is one, and `level` the computer's.
-export function makeMatch(game, { id, date, kind, side = null, level = null, packed }) {
-  return { id, date, kind, side, level, ...packed(game) };
+export function makeMatch(game, {
+  id, date, kind, side = null, level = null, names = null, clock = null, packed,
+}) {
+  return { id, date, kind, side, level, names, clock, ...packed(game) };
 }
 
 const isMatch = (match) => typeof match?.id === 'string' && Number.isFinite(match.date)
-  && ['two', 'computer', 'online'].includes(match.kind) && Array.isArray(match.moves);
+  && ['two', 'computer', 'online', 'imported'].includes(match.kind) && Array.isArray(match.moves);
 
 export const readMatches = (saved) => (Array.isArray(saved) ? saved.filter(isMatch) : []);
 
@@ -30,13 +32,17 @@ export function addMatch(list, match) {
 
 export const removeMatch = (list, id) => readMatches(list).filter((match) => match.id !== id);
 
-// Who played, as { w, b }. `levelName` is the computer level's name.
+// Who played, as { w, b }. `levelName` is the computer level's name, and
+// `match.names` holds nicknames, or the names a game came with.
 export function playersOf(match, levelName = '') {
+  if (match.kind === 'imported') return { w: match.names?.w || NAMES.w, b: match.names?.b || NAMES.b };
   const players = { ...NAMES };
   if (!match.side) return players;
   const rival = match.side === 'w' ? 'b' : 'w';
   if (match.kind === 'computer') return { [match.side]: 'You', [rival]: `${levelName} computer` };
-  if (match.kind === 'online') return { [match.side]: 'You', [rival]: 'Online opponent' };
+  if (match.kind === 'online') {
+    return { [match.side]: 'You', [rival]: match.names?.[rival] || 'Online opponent' };
+  }
   return players;
 }
 
@@ -45,7 +51,7 @@ export function outcomeText(match) {
   const { result, side, kind } = match;
   if (!result) return 'Unfinished';
   let who = result.winner ? `${NAMES[result.winner]} won` : 'Draw';
-  if (result.winner && side && kind !== 'two') who = result.winner === side ? 'You won' : 'You lost';
+  if (result.winner && side && ['computer', 'online'].includes(kind)) who = result.winner === side ? 'You won' : 'You lost';
   return `${who} by ${result.reason}`.replace('Draw by', 'Draw by');
 }
 

@@ -116,5 +116,7 @@ export function marbleFinish(material, { cloud, vein, gilt, rim, veinStrength })
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${FRAGMENT_LIGHT}`);
   };
   material.customProgramCacheKey = () => 'piece-marble';
+  // So that the stone can be changed for another while the game runs.
+  material.userData.finish = uniforms;
   return material;
 }

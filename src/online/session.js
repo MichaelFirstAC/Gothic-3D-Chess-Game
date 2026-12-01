@@ -52,7 +52,7 @@ export function createSession({
 
   return {
     create: (colour, options = {}) => enter({ ...options, action: 'create', colour }),
-    join: (code) => enter({ action: 'join', code }),
+    join: (code, options = {}) => enter({ ...options, action: 'join', code }),
     // The seat held before a reload, if any.
     resume() {
       try {

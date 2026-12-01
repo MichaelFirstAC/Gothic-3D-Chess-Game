@@ -3,6 +3,7 @@
 import { inCheck, moveToUci, toFen } from './engine.js';
 import { createStockfish, DEFAULT_DEPTH } from './analysis/stockfish.js';
 import { createStockfishWorker } from './analysis/stockfishWorker.js';
+import { openingOf } from './openings.js';
 import { reviewGame } from './analysis/review.js';
 import { formatScore, scoreCp, winPercent } from './analysis/score.js';
 import { buildCommentaryRequest } from './analysis/moments.js';
@@ -292,6 +293,9 @@ export function createReviewMode(view) {
     if (!session) return;
     const { cursor, record, progress, error } = session;
     $('status-main').textContent = 'The Inquisition';
+    // The opening as far as the move shown has taken it.
+    const opening = openingOf(record.history.slice(0, cursor));
+    $('status-opening').textContent = opening ? `Opening: ${opening}` : '';
     $('status-detail').textContent = cursor === total() && record.resultText
       ? record.resultText
       : record.title;

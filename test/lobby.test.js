@@ -88,7 +88,7 @@ test('only listed rooms with someone there are in the lobby, with no secrets', (
   assert.deepEqual(hub.lobby(), [], 'nobody is connected yet');
   const leave = hub.connect(open.code, open.token, () => {});
   assert.deepEqual(hub.lobby(), [{
-    code: open.code, status: 'waiting', open: 'b', clock: '10+0', move: 1, watchers: 0,
+    code: open.code, status: 'waiting', open: 'b', names: { w: '', b: '' }, clock: '10+0', move: 1, watchers: 0,
   }]);
   assert.ok(!JSON.stringify(hub.lobby()).includes(open.token));
   const guest = hub.join(open.code);

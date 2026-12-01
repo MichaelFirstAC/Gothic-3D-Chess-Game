@@ -383,6 +383,19 @@ body.reviewing .review-controls { display: grid; grid-template-columns: repeat(4
   white-space: nowrap;
 }
 
+/* ---------------------------------------------------------------- settings */
+
+.graphics { display: grid; grid-template-columns: auto 1fr; gap: 7px 10px; align-items: center; margin-top: 12px; text-align: left; }
+.graphics select { padding: 5px; font: inherit; color: inherit; background: #17101c; border: 1px solid var(--line); }
+.graphics .saver { grid-column: 1 / -1; display: flex; gap: 7px; align-items: center; }
+#settings { max-height: calc(100dvh - 24px); }
+
+/* Fingers need more room than a pointer. */
+@media (pointer: coarse) {
+  #hud button, .study-controls button, .review-controls button, #puzzle button, .match-actions button, #lobby-list button { min-height: 42px; min-width: 42px; }
+  .graphics select, #puzzle select { min-height: 40px; }
+}
+
 /* ---------------------------------------------------------------- past matches */
 
 #matches { width: min(560px, calc(100vw - 32px)); }
@@ -394,6 +407,13 @@ body.reviewing .review-controls { display: grid; grid-template-columns: repeat(4
 .match-actions { display: flex; gap: 6px; }
 .match-actions button { padding: 6px 9px; font-size: 13px; }
 #matches .settings-actions { flex-wrap: wrap; }
+#matches-message:empty { display: none; }
+#matches-text { width: 100%; font: 12px monospace; color: inherit; background: #17101c; border: 1px solid var(--line); }
+.match-actions { flex-wrap: wrap; }
+.opening { margin: 3px 0 0; color: var(--gold); font-size: 15px; }
+.opening:empty { display: none; }
+.online-name { display: flex; gap: 9px; align-items: center; justify-content: center; margin-bottom: 10px; }
+.online-name input { width: 190px; padding: 6px 8px; font: inherit; color: inherit; background: #17101c; border: 1px solid var(--line); }
 
 /* ---------------------------------------------------------------- play */
 

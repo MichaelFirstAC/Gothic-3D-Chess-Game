@@ -61,10 +61,10 @@ export function createRoomHandler({
     const tooMany = () => new HttpError(429, 'rate_limited', 'Too many tries. Wait a few minutes.');
     if (action === 'create') {
       if (!allowCreate(clientAddress(req))) throw tooMany();
-      sendJson(res, 200, hub.create(body.colour, { clock: body.clock, listed: body.listed }));
+      sendJson(res, 200, hub.create(body.colour, { clock: body.clock, listed: body.listed, name: body.name }));
     } else if (action === 'join') {
       if (!allowJoin(clientAddress(req))) throw tooMany();
-      sendJson(res, 200, hub.join(body.code));
+      sendJson(res, 200, hub.join(body.code, { name: body.name }));
     } else {
       hub.act(body.code, body.token, action, { uci: body.uci, ply: body.ply });
       sendJson(res, 200, { ok: true });

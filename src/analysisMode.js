@@ -7,6 +7,7 @@ import { createStockfish } from './analysis/stockfish.js';
 import { createJudge } from './analysis/judge.js';
 import { LABELS, MARKS, searchDepth } from './reviewMode.js';
 import { lineToSan } from './analysis/review.js';
+import { openingOf } from './openings.js';
 import { flipScore, formatScore, fromEngine, scoreCp, winPercent } from './analysis/score.js';
 import * as study from './analysis/study.js';
 
@@ -326,6 +327,8 @@ export function createAnalysisMode(view) {
     $('study-setup').hidden = !editing();
     for (const id of ['study-first', 'study-back', 'study-next', 'study-last', 'study-delete']) $(id).hidden = editing();
     $('study-status').textContent = editing() ? 'Setting up a position' : `${NAMES[cursor.state.turn]} to move`;
+    const opening = editing() ? '' : openingOf(study.lineTo(cursor));
+    $('study-opening').textContent = opening ? `Opening: ${opening}` : '';
     if (editing()) {
       $('study-tab-moves').disabled = false;
       renderSetup();

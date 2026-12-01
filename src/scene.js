@@ -16,10 +16,13 @@ import { createQualityGovernor } from './quality.js';
 
 export const squarePosition = (sq) => new THREE.Vector3((sq & 7) - 3.5, 0, 3.5 - (sq >> 3));
 
+// The marble cut for the light and for the dark squares.
+const SQUARE_SEEDS = { light: 7, dark: 91 };
+
 function addBoard(scene, environment) {
   const textures = {
-    light: marble('#a99d8a', '#4f4338', 7),
-    dark: marble('#2b151b', '#9b6a63', 91),
+    light: marble('#a99d8a', '#4f4338', SQUARE_SEEDS.light),
+    dark: marble('#2b151b', '#9b6a63', SQUARE_SEEDS.dark),
   };
   const materials = Object.fromEntries(Object.entries(textures).map(([k, map]) => [
     k, new THREE.MeshStandardMaterial({ map, roughness: 0.34, metalness: 0.12 }),
@@ -86,10 +89,23 @@ function addBoard(scene, environment) {
   };
   const forWhite = coordinates(0);
   const forBlack = coordinates(Math.PI);
-  // Keeps the coordinates upright for whichever side the camera is on.
-  return (cameraZ) => {
-    forWhite.visible = cameraZ >= 0;
-    forBlack.visible = cameraZ < 0;
+  let wearing = 'oxblood';
+  return {
+    // Keeps the coordinates upright for whichever side the camera is on.
+    orient(cameraZ) {
+      forWhite.visible = cameraZ >= 0;
+      forBlack.visible = cameraZ < 0;
+    },
+    // Cuts the squares from another marble: a set from looks.js.
+    dress(set) {
+      if (set.id === wearing) return;
+      wearing = set.id;
+      for (const shade of Object.keys(materials)) {
+        const old = materials[shade].map;
+        materials[shade].map = marble(...set[shade], SQUARE_SEEDS[shade]);
+        old.dispose();
+      }
+    },
   };
 }
 
@@ -190,7 +206,7 @@ export function createScene(container) {
   lamp.position.set(0, 17, 0);
   scene.add(lamp, lamp.target);
 
-  const orientLabels = addBoard(scene, scene.environment);
+  const board = addBoard(scene, scene.environment);
   const flickerCandles = addCandleTowers(scene, scene.environment);
   const cathedral = addCathedral(scene);
   addPillar(scene);
@@ -245,13 +261,14 @@ export function createScene(container) {
 
   return {
     renderer, scene, camera, quality, fitResolution,
+    dressBoard: (set) => board.dress(set),
     setCovered(left, bottom) { Object.assign(covered, { left, bottom }); },
     update(time, elapsed) {
       quality.frame(elapsed);
       flickerCandles(time);
       air.update(time);
       cathedral.update(time);
-      orientLabels(camera.position.z);
+      board.orient(camera.position.z);
       raiseView();
     },
   };

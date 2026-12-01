@@ -72,6 +72,11 @@ export function createDissolve(materials, { edge = 0xffa23a, doubleSided = true 
   if (!spare.has(key)) spare.set(key, []);
   const set = spare.get(key).pop() || buildSet(materials, edge, doubleSided);
   const { uniforms, copies } = set;
+  // A copy made before the pieces' look was changed takes up the new colours.
+  copies.forEach((copy, i) => {
+    if (copy.color) copy.color.copy(materials[i].color);
+    if (copy.emissive) copy.emissive.copy(materials[i].emissive);
+  });
   let released = false;
   return {
     materials: copies,

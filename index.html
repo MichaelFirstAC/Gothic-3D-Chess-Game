@@ -160,6 +160,7 @@
     <section id="status" aria-live="polite">
       <p id="status-main"></p>
       <p id="status-detail"></p>
+      <p id="status-opening" class="opening"></p>
     </section>
 
     <section id="progress" class="review-only" aria-live="polite" hidden>
@@ -233,6 +234,7 @@
     <header>
       <h2>Analysis Board</h2>
       <p id="study-status" aria-live="polite"></p>
+      <p id="study-opening" class="opening"></p>
     </header>
     <div class="tabs" role="tablist">
       <button id="study-tab-moves" role="tab" aria-controls="study-analyse">Analyse</button>
@@ -299,9 +301,16 @@
     <h2 id="matches-title">Past matches</h2>
     <p id="matches-none">No matches yet. Each game is saved here when it ends.</p>
     <ol id="matches-list"></ol>
+    <p id="matches-message" role="status"></p>
+    <textarea id="matches-text" rows="4" readonly aria-label="The game as PGN" hidden></textarea>
+    <input type="file" id="matches-file" accept=".pgn,application/x-chess-pgn,text/plain" hidden>
+    <div class="settings-actions">
+      <button type="button" id="matches-download-all">Download all</button>
+      <button type="button" id="matches-load">Load a PGN file</button>
+    </div>
     <div class="settings-actions">
       <button type="button" id="matches-current">Review the game in progress</button>
-      <button type="button" id="matches-import">Import a game</button>
+      <button type="button" id="matches-import">Import from Chess.com</button>
       <button type="button" id="matches-close">Close</button>
     </div>
   </dialog>
@@ -345,6 +354,9 @@
   <dialog id="online" aria-labelledby="online-title">
     <h2 id="online-title">Play online</h2>
     <section id="online-start">
+      <label class="online-name">Your nickname
+        <input id="online-name" type="text" maxlength="16" autocomplete="nickname" spellcheck="false" placeholder="Optional">
+      </label>
       <div class="online-colour" role="radiogroup" aria-label="Your colour">
         <label><input type="radio" name="online-colour" value="w"> White</label>
         <label><input type="radio" name="online-colour" value="b"> Black</label>
@@ -390,6 +402,15 @@
       <input type="range" id="music-volume" min="0" max="100" step="1" aria-label="Music volume">
     </section>
     <label class="option"><input type="checkbox" id="auto-turn"> Turn board after each move</label>
+    <section class="graphics" aria-label="Look and graphics">
+      <label for="look-pieces">Pieces</label>
+      <select id="look-pieces"></select>
+      <label for="look-board">Board</label>
+      <select id="look-board"></select>
+      <label for="graphics-quality">Graphics</label>
+      <select id="graphics-quality"></select>
+      <label class="saver"><input type="checkbox" id="battery-saver"> Battery saver (30 frames a second)</label>
+    </section>
     <p class="hint">Drag or A/D to rotate &middot; W/S to tilt &middot; scroll or Q/E to zoom &middot; right-drag to pan</p>
     <div class="settings-actions">
       <button id="to-menu">Main menu</button>

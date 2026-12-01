@@ -698,11 +698,30 @@ function king() {
 
 const BUILDERS = { p: pawn, r: rook, n: knight, b: bishop, q: queen, k: king };
 
+// Changes the stone, metal and glow of both sides to those of a set from
+// looks.js. Every piece shares these materials, so all change at once.
+export function dressPieces(materials, set) {
+  for (const side of ['w', 'b']) {
+    const look = set[side];
+    const { body, trim, glow, void: inside } = materials[side];
+    body.color.set(look.body);
+    const { finish } = body.userData;
+    finish.uCloud.value.set(look.cloud);
+    finish.uVein.value.set(look.vein);
+    finish.uGilt.value.set(look.gilt);
+    finish.uRim.value.set(look.rim);
+    finish.uVeinStrength.value = look.strength;
+    trim.color.set(look.trim);
+    glow.emissive.set(look.glow);
+    inside.color.set(look.inside);
+  }
+}
+
 // Returns make(piece) for FEN piece letters. Geometry is built once and shared.
 export function createPieceFactory() {
   const materials = createMaterials();
   const cache = new Map();
-  return function make(piece) {
+  function make(piece) {
     if (!cache.has(piece)) {
       const type = piece.toLowerCase();
       const color = piece === type ? 'b' : 'w';
@@ -715,5 +734,7 @@ export function createPieceFactory() {
       cache.set(piece, group);
     }
     return cache.get(piece).clone();
-  };
+  }
+  make.dress = (set) => dressPieces(materials, set);
+  return make;
 }

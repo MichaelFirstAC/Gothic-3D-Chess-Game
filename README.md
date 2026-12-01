@@ -2,6 +2,14 @@
 
 A 3D chess game with a gothic set in a gothic cathedral, built with Three.js. Play against the computer, two players on one screen, or a friend online through a room code. There are optional clocks and puzzles from famous games. All models, textures and sounds are generated in code; there are no model, texture or audio files. **The Inquisition** reviews your games: Stockfish rates every move and the panel comments on each one in plain language. With a free Groq key, an AI model explains the key mistakes.
 
+![The board on its rock pillar in the ruined cathedral](docs/screenshots/cathedral.jpg)
+
+![The pieces up close](docs/screenshots/pieces.jpg)
+
+| Blood marble | Moonstone and iron |
+| --- | --- |
+| ![The blood marble pieces and board](docs/screenshots/theme-blood-marble.jpg) | ![Moonstone and iron pieces on the moonlit board](docs/screenshots/theme-moonstone.jpg) |
+
 ## Play it live
 
 | Site | Link | Online play |
@@ -53,7 +61,7 @@ During a game the board has the whole window, with a few small buttons at its ed
 - **Top right:** **Draw**, **Resign** and a gear for settings. Draw and Resign ask before doing anything, with **Cancel** already chosen. **Claim draw** appears only when a claim is possible.
 - **Bottom left:** **Flip**, **Take back**, **Hint** (against the computer) and **Moves**, which shows or hides the list of moves.
 
-**Settings** holds sound and music, **Turn board after each move**, a reminder of the camera controls and the way back to the **Main menu**. A side panel appears only during a review.
+**Settings** holds sound and music, **Turn board after each move**, the [look and graphics](#look-graphics-and-phones), a reminder of the camera controls and the way back to the **Main menu**. A side panel appears only during a review.
 
 ## Play online
 
@@ -69,6 +77,12 @@ Choose **Play online** on the starting page. One player picks a colour and a clo
 - **Leave match**, in Settings, resigns a game still being played. Your game on one screen comes back as you left it.
 - There is no **Take back**, and **Analysis** and **Review** cannot be reached during a match. The **Inquisition** is available once it ends. Nothing can stop a player using an engine somewhere else.
 
+### Nicknames
+
+You can give a nickname in the lobby; it is remembered in your browser. It shows in the lobby, during the match, to anyone watching, and in match history. Without one you are shown by your colour.
+
+A name has 2 to 16 letters, numbers, spaces, `-` or `_`, in any alphabet. The server refuses names containing common slurs and swearing (including simple respellings) and names posing as the game, such as "admin" or "computer". **This filter is basic**: it works mainly on English words, a determined person can get past it, and it may sometimes refuse an innocent name. Names are not unique or reserved, so anyone can use any allowed name. There is no way to report or block a player.
+
 ### Clocks
 
 The same choices as offline. The server keeps the time, so a changed page cannot gain any. Clocks start once White has moved, and **run on while a player is disconnected**, reviewing or in a dialog. The server ends the game when a flag falls; a move that arrives later does not count. Time spent sending a move counts against its player, so a slow connection costs a little.
@@ -81,7 +95,7 @@ The lobby shows rooms waiting for a player (**Play**) and games being played (**
 
 Someone watching sees the moves and clocks as they happen, and can turn the board, but cannot move, offer or resign, and has no engine until the game is over. Up to 20 people can watch a room. Someone watching a game could still pass engine advice to a player by other means; nothing here can stop that.
 
-There are no accounts, names or chat.
+There are no accounts or chat.
 
 ### Running it for two players
 
@@ -161,7 +175,15 @@ The game you are playing is saved in your browser after every move, with its kin
 
 Every game that ends is saved in your browser, on one screen, against the computer or online (not games you only watched). So is a game of at least one full move that you give up for a new one, marked **Unfinished**.
 
-**Review** on the starting page lists them, newest first, each with **Inquisition**, **Analyse** and **Delete** (press twice). **Analyse** is also offered when a game ends. It puts the game on the analysis board at its last position, replacing what was there. The same screen can review the game in progress or import one.
+**Review** on the starting page lists them, newest first, each with **Inquisition**, **Analyse** and **Delete** (press twice). **Analyse** is also offered when a game ends. It puts the game on the analysis board at its last position, replacing what was there. The same screen can review the game in progress, or [import one from Chess.com](#importing-games).
+
+### Export, share and back up
+
+- **Copy PGN** and **Download** give one match in PGN, the usual text format for chess games, which other chess sites and programs read. Where copying is blocked (as on a plain `http` network address), the text is shown to select.
+- **Download all** puts every match in one file. Keep it as a backup.
+- **Load a PGN file** adds the games in a file (2 MB and 200 games at most). A file made here restores each match as it was; one already in the list is updated, not added twice. Games from elsewhere are listed under their players' names. Games with no moves, games starting from a set position and games that cannot be read are skipped, and you are told how many. Only the main line is kept, without comments.
+
+A file holds the players' names as shown, including nicknames. It also has a few extra tags beginning `Gothic`, which other programs ignore.
 
 The newest 200 are kept. They stay on that browser and that site: the Render and Vercel sites each have their own, and clearing the browser's data removes them. Taking back moves after a game ends and finishing it differently updates its entry. Inquisition results are not saved; they are worked out again.
 
@@ -199,6 +221,28 @@ Add `material` after the minutes to search only for puzzles without a mate, whic
 - Another move that Stockfish (depth 16) rates about as strong as the game's also solves it, and you may then look for the game's move. It must be worth within 90 centipawns and 3 points of winning chance of that move, or be better. If the game's move forces mate, yours must force mate at most one move slower. The engine can misjudge a close case.
 - One famous moment is left out: in the last game of the 2024 World Championship, the move shown on the starting page is the losing mistake. At depth 18 the other 29 moves were each the engine's choice or close to it.
 - The game's title and story are hidden until you solve it, as they give the move away.
+
+## Look, graphics and phones
+
+All of these are in **Settings**, apply at once, and are remembered in your browser.
+
+- **Pieces:** Ivory and obsidian, Old bone and ebony, Blood marble, or Moonstone and iron. In every set one side stays light and the other dark. They change how you see the game, not what your opponent sees.
+- **Board:** Ivory and oxblood, Bone and ebony, Blood marble, Verdigris or Moonlit. The surround and the cathedral stay as they are.
+- **Graphics:** **Automatic** measures your frame rate and lowers detail if needed. **High** keeps full detail; **Low** draws fewer pixels, with smaller shadows and no drifting dust. `?quality=high` or `low` in the address overrides this.
+- **Battery saver:** draws at most 30 frames a second. It is off to begin with. How much battery it saves has not been measured.
+
+On touch screens, a tap may wander a little more than a mouse click before it counts as a drag, and the buttons over the board are larger.
+
+### Checking it on a real phone
+
+The phone layout has been checked only in a desktop browser at phone size. On a phone, try:
+
+1. Time the loading screen, once on Wi-Fi and once on mobile data.
+2. Drag, pinch and tap: pick a pawn behind the king, and check that rotating never makes a move by accident.
+3. Play for ten minutes. Note any stutter, heat, or heavy battery use, then compare with **Low** and **Battery saver**.
+4. Turn the phone sideways, and open **Puzzles**, **Review** and **Play online**.
+
+Download sizes should not be a problem: when measured, Render and Vercel sent the app's files compressed, and the chess engine (about 1.2 MB compressed) is fetched only when something needs it.
 
 ## Controls
 
@@ -293,6 +337,10 @@ Stockfish decides how good each move is. The commentary only puts its findings i
 
 For each key moment, the server sends Groq the position, the move played, the engine's best move and line, the engine's expected reply to the move played, the evaluations, the move number, the game phase and the facts described above. Usernames are not sent.
 
+## Opening names
+
+The Inquisition and the analysis board name the opening, such as "Sicilian Defence", as far as the move shown. The name is that of the last listed position the game passed through, so a different order of moves gives the same name. The list in `src/openings.js` is hand-made: about 130 well-known openings and main variations, not a complete reference, and it gives no ECO codes. Only games from the usual starting position are named. Names also go into exported PGN.
+
 ## Analysis board
 
 Choose **Analysis** on the starting page to study any position. It never changes a game in progress, and it is still as you left it when you come back (until the page is reloaded).
@@ -376,6 +424,10 @@ Not covered:
 | `server/rooms.js`, `server/roomRoutes.js` | The rooms, their rules, clocks, lobby and onlookers, and the HTTP and event-stream endpoint |
 | `src/matches.js`, `src/matchesDialog.js` | Past matches: keeping them, and the list behind **Review** |
 | `scripts/` | Finding training puzzles and building their list |
+| `src/pgn.js` | Matches to and from PGN |
+| `src/openings.js` | Opening names |
+| `src/looks.js` | Piece and board sets, and graphics settings |
+| `src/online/names.js` | Which nicknames are allowed |
 | `server/serve.js` | The server for `npm start`: the built game and every endpoint |
 | `src/clock.js`, `src/savedGame.js`, `src/storage.js` | Chess clocks, the saved game, and keeping things in the browser |
 | `src/puzzleMode.js`, `src/puzzles/` | Puzzles: the screen, which moments are used, and judging a move |

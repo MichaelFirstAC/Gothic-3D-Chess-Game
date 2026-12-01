@@ -29,6 +29,7 @@ import { SAVE_KEY, packGame, unpackGame } from './savedGame.js';
 import { MATCHES_KEY, addMatch, makeMatch, outcomeText, replayMatch } from './matches.js';
 import { createMatchesDialog, matchPlayers } from './matchesDialog.js';
 import { load, save } from './storage.js';
+import { BOARD_SETS, PIECE_SETS, QUALITIES, frameDue, loadSettings, saveSettings } from './looks.js';
 
 const NAMES = { w: 'White', b: 'Black' };
 const GLYPHS = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
@@ -37,7 +38,7 @@ const VALUE_ORDER = 'qrbnp';
 
 const $ = (id) => document.getElementById(id);
 const stage = $('stage');
-const { renderer, scene, camera, update, quality, fitResolution, setCovered } = createScene(stage);
+const { renderer, scene, camera, update, quality, fitResolution, setCovered, dressBoard } = createScene(stage);
 const highlights = createHighlights(scene);
 const bestArrow = createBestMoveArrow(scene);
 const makePiece = createPieceFactory();
@@ -514,7 +515,8 @@ function keepMatch(id, details) {
 
 const localDetails = () => {
   const versus = computer.setup;
-  return versus ? { kind: 'computer', side: versus.human, level: versus.level } : { kind: 'two' };
+  const clock = gameClock?.id;
+  return versus ? { kind: 'computer', side: versus.human, level: versus.level, clock } : { kind: 'two', clock };
 };
 
 // The online game last kept, so that it is not written over and over.
@@ -529,7 +531,7 @@ function noteMatch() {
     const id = online.matchId;
     if (keptOnline === id) return;
     keptOnline = id;
-    keepMatch(id, { kind: 'online', side: online.color });
+    keepMatch(id, { kind: 'online', side: online.color, names: online.names, clock: online.clock?.id });
     return;
   }
   if (localGame) return;
@@ -1101,12 +1103,15 @@ function handleSquare(square) {
 
 let press = null;
 canvas.addEventListener('pointerdown', (event) => {
+  // A second finger (pinching) makes it no tap at all.
   press = (event.button === 0 || event.button === 2) && event.isPrimary
     ? { x: event.clientX, y: event.clientY, button: event.button } : null;
 });
 canvas.addEventListener('pointerup', (event) => {
   // A drag rotates the camera; only a stationary click picks a square.
-  if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 7) {
+  // A finger wanders more than a mouse while pressing.
+  const slack = event.pointerType === 'touch' ? 14 : 7;
+  if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) < slack) {
     if (press.button === 2) {
       if (analysis.active) analysis.erase(pickSquare(event));
     } else if (analysis.active) analysis.click(pickSquare(event));
@@ -1393,6 +1398,42 @@ $('auto-turn').addEventListener('change', (event) => {
   if (event.target.checked && controls.enabled && !online.active && !computerGame()) turnCamera(game.state.turn);
 });
 
+// ---------------------------------------------------------------- look and graphics
+
+const graphics = loadSettings();
+// ?quality= in the address, for testing, overrides the setting.
+const qualityForced = new URLSearchParams(window.location.search).has('quality');
+
+function applyLook() {
+  makePiece.dress(PIECE_SETS.find((set) => set.id === graphics.pieces));
+  dressBoard(BOARD_SETS.find((set) => set.id === graphics.board));
+}
+
+function applySpeed() {
+  quality.cap(graphics.saver);
+  if (!qualityForced) quality.choose(graphics.quality);
+}
+
+for (const [id, list, name, apply] of [
+  ['look-pieces', PIECE_SETS, 'pieces', applyLook], ['look-board', BOARD_SETS, 'board', applyLook],
+  ['graphics-quality', QUALITIES, 'quality', applySpeed],
+]) {
+  $(id).append(...list.map((item) => new Option(item.name, item.id)));
+  $(id).value = graphics[name];
+  $(id).addEventListener('change', (event) => {
+    graphics[name] = event.target.value;
+    saveSettings(graphics);
+    apply();
+  });
+}
+$('battery-saver').checked = graphics.saver;
+$('battery-saver').addEventListener('change', (event) => {
+  graphics.saver = event.target.checked;
+  saveSettings(graphics);
+  applySpeed();
+});
+applyLook();
+
 // ---------------------------------------------------------------- showcase
 
 // How much of the stage the menu covers, as [left, bottom] in pixels.
@@ -1462,6 +1503,8 @@ $('music-volume').addEventListener('input', (event) => audio.set({ musicVolume: 
 const shadowsChanged = createShadowWatch(boardView.casters);
 let lastFrame = 0;
 function drawFrame(now) {
+  // The battery saver lets some frames go by, once loading is over.
+  if (!loading && !frameDue(now, lastFrame, graphics.saver)) return;
   const elapsed = lastFrame ? now - lastFrame : 0;
   lastFrame = now;
   runTweens(performance.now());
@@ -1529,6 +1572,7 @@ const ready = prepared.then(async () => {
   quality.hurry(false);
   await reveal();
   loading = false;
+  applySpeed();
   if (ONLINE_OPEN) online.arrive();
 }).catch((error) => {
   showFailure();
@@ -1544,6 +1588,7 @@ if (import.meta.env.DEV) {
     online,
     computer,
     puzzles,
+    get graphics() { return graphics; },
     get clock() { return gameClock; },
     // True when the pieces on screen match `state` (and the graveyard matches
     // `history`) exactly, with no strays.
